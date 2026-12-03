@@ -9,7 +9,7 @@
 **用一个卡片式桌面应用管理所有云电脑：连接互相独立，断线自动恢复，登录省心。**
 
 [![Version](https://img.shields.io/github/v/release/isAlexYoung/cmcp?color=blue&label=version)](https://github.com/isAlexYoung/cmcp/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)](https://github.com/isAlexYoung/cmcp/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Ubuntu%2022.04-lightgrey.svg)](https://github.com/isAlexYoung/cmcp/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](../LICENSE)
 [![Downloads](https://img.shields.io/github/downloads/isAlexYoung/cmcp/total)](https://github.com/isAlexYoung/cmcp/releases/latest)
 
@@ -29,18 +29,19 @@
 | Windows x64，便携版 | `CMCP-<版本号>-windows-x64.zip` |
 | macOS，Apple 芯片 | `CMCP-<版本号>-macos-arm64.dmg` |
 | macOS，Intel 芯片 | `CMCP-<版本号>-macos-x64.dmg` |
+| Ubuntu 22.04 LTS x64（GNOME / X11） | `CMCP-<版本号>-linux-x64.deb` |
 
-同名的 macOS `.zip` 文件供应用内更新使用，安装时请下载 `.dmg`。
+同名的 macOS 和 Linux `.zip` 文件供应用内更新使用；首次安装请在 macOS 下载 `.dmg`，在 Ubuntu 下载 `.deb`。
 
 ## 快速开始
 
-你需要一台能通过 HTTPS 地址访问、并已安装 Claude 的云电脑。
+你需要一台能通过 HTTPS 地址或 SSH 访问、并已安装 Claude 的云电脑。
 
 **Windows**
 
 1. 运行安装程序，选择安装目录、快捷方式和是否开机启动，不需要管理员权限。安装程序暂未签名，如果 Windows 提示“已保护你的电脑”，点击 **更多信息 → 仍要运行**。使用便携版时，把压缩包完整解压到一个文件夹，再运行 `CMCP.exe`。
 2. 打开 CMCP。
-3. 点击 **添加设备**，输入它的地址。
+3. 点击 **添加设备**，输入它的地址（或 SSH 信息）。
 4. 启动连接，按提示登录云电脑。
 5. 添加新的云电脑后，完全退出并重新打开云电脑上的 Claude。
 
@@ -61,22 +62,43 @@
 xattr -dr com.apple.quarantine /Applications/CMCP.app
 ```
 
+**Ubuntu 22.04（x64，GNOME / X11）**
+
+1. 安装 `.deb` 包（首次安装需要管理员权限，会一并安装所需的系统依赖）：
+
+```bash
+sudo apt install ./CMCP-<版本号>-linux-x64.deb
+```
+
+2. 从应用菜单打开 CMCP，或在终端运行 `cmcp`（**不要**使用 `sudo cmcp`），然后按上面的第 3 到第 5 步操作。
+
+Ubuntu 使用说明：
+
+- 保存的密码存放在当前桌面会话的 Secret Service / 登录密钥环中（`libsecret-tools` / `gnome-keyring`），不会以明文保存。
+- 本机截图和键鼠操作工具需要 X11 会话（`xdotool`）。
+- 如果应用内更新后缺少可选桌面依赖（例如 `xdotool` 或托盘所需的 `gir1.2-dbusmenu-glib-0.4`），可在 **设置 → 关于** 中点击 **安装依赖** 补齐。
+
 ## 主要功能
 
+- **多平台支持**：支持 Windows x64、macOS（Apple 芯片 / Intel）和 Ubuntu 22.04 LTS x64（GNOME / X11），三端统一版本并适配多屏不同缩放比例。
 - **独立连接管理**：每台云电脑可以分别启动和停止。
 - **卡片式界面**：支持自定义名称与图标、拖动排序和折叠详情。
 - **连接恢复保护**：断线后支持重连、请求等待、执行结果查询与去重。
-- **便捷登录**：支持共享网页登录，以及加密保存密码和自动登录。
-- **SSH 登录**：一键打开你选定的终端并连上 VPS，支持密码和公钥。一台设备可以只有 SSH、只有共享网页登录，或两者都有。打开终端时会先为这台设备建立后台 SSH 通道，MCP 连接走这条通道；你看到的终端是另一个独立的 SSH 会话。
-- **断开后关闭窗口**：在 设置 → 连接 里选择打开共享网页的浏览器和 SSH 使用的终端，下拉框显示各自的应用图标。还可以在断开连接时关闭这台设备的网页（需选择 Edge、Chrome 或 Firefox，网页会在单独的窗口里打开，需要在里面登录一次）和终端窗口。两项默认关闭。
-- **个性化设置**：支持明暗主题、简体中文与 English。
-- **桌面集成**：支持系统托盘（macOS 上是菜单栏）、开机自启、桌面快捷方式和应用更新。
+- **WebDesktop 与 ClaudeWeb 支持**：支持共享网页登录，以及加密保存密码和自动登录。CMCP 会自动区分 WebDesktop 内置的 ClaudeWeb、ClaudeWeb 独立版和自行安装的 CloudCLI：
+  - ClaudeWeb 独立版支持一次性登录码自动登录（密码不会出现在网址里），并且 Windows、macOS、Ubuntu 三端均可通过独立版 ClaudeWeb 2.1.5+ 的网址直连本机 MCP 工具，无需另建 SSH 通道。
+  - 同时填写同一台 VPS 的 ClaudeWeb 网址和 SSH 信息时，可开启 **启用 SSH 与网址双通道连接**，两条通道共用同一个本机 MCP 连接器；也可使用 **初始化／修复 ClaudeWeb 连接** 通过 SSH 检查并补齐 VPS 配置。
+- **SSH 登录**：一键打开你选定的终端并连上 VPS，支持密码和公钥。一台设备可以只有 SSH、只有网页登录（WebDesktop / ClaudeWeb），或两者都有，并支持为 WebDesktop 和 ClaudeWeb 开启 SSH 隧道。打开终端时会先为这台设备建立后台 SSH 通道，MCP 连接走这条通道；你看到的终端是另一个独立的 SSH 会话。
+- **网络代理**：在 **设置 → 连接** 中支持 **自动（系统 / 环境变量）**、**手动 HTTP 代理**（支持 HTTP 代理与 Clash 混合端口，代理失败时明确报错、不会回退直连）和 **直接连接**。仅作用于 CMCP 的云电脑 HTTP/WebSocket 连接和更新下载，不修改系统全局代理；SSH 和外部浏览器保持各自网络设置。
+- **断开后关闭窗口**：在 **设置 → 连接** 里选择打开网页的浏览器和 SSH 使用的终端，下拉框显示各自的应用图标。还可以在断开连接时关闭这台设备的独立浏览器窗口（Edge、Chrome/Chromium 或 Firefox，Ubuntu 上同时支持 Snap 版浏览器）和终端窗口。两项默认关闭。
+- **个性化设置**：支持浅色、深色与跟随系统主题，简体中文与 English。
+- **桌面集成**：支持系统托盘（Windows 与启用 AppIndicators 的 Ubuntu；macOS 上是菜单栏）、经过校验的应用内更新，以及开机自启与桌面快捷方式（Windows 和 macOS；Ubuntu 通过 `.deb` 安装应用菜单入口）。
+- **Ubuntu 管理员操作（可选）**：在 **设置 → 通用 → 访问权限** 中可开启 **管理员操作（逐次授权）**（默认关闭），允许 Claude 申请读取本机内核警告/错误或安装指定软件包（`lm-sensors`、`adb`、`nodejs`、`npm`、`docker.io`），每次均需本机确认并通过 Ubuntu 系统授权。
 
 ## 用 VPS 上的 Claude 控制本机 Blender
 
 本机安装并启用 [MCP for Blender 插件](https://github.com/ahujasid/mcp-for-blender)，打开 Blender，在侧栏中启动插件服务。CMCP 默认连接 `127.0.0.1:9876`；插件改了端口时，让 Claude 在 Blender 工具的 `port` 参数中填写对应端口。
 
-从 4.20 起 Blender 工具默认关闭：在 设置 →“工具”中打开 Blender（CMCP 检测到 Blender 时也会提示一次）。连接 CMCP 后重新打开 VPS 上的 Claude，即可让它使用 `blender_*` 工具读取当前场景、检查物体、执行 Blender Python，以及获取视口图片。Windows 和 Mac 使用同一套接口；网页桌面、ClaudeWeb 与 SSH 终端沿用各自现有的 MCP 通道，无需开放 Blender 的公网端口，也不需要另外启动 `uvx` 服务。
+从 4.20 起 Blender 工具默认关闭：在 设置 →“工具”中打开 Blender（CMCP 检测到 Blender 时也会提示一次）。连接 CMCP 后重新打开 VPS 上的 Claude，即可让它使用 `blender_*` 工具读取当前场景、检查物体、执行 Blender Python，以及获取视口图片。Windows、macOS 和 Ubuntu 使用同一套接口；网页桌面、ClaudeWeb 与 SSH 终端沿用各自现有的 MCP 通道，无需开放 Blender 的公网端口，也不需要另外启动 `uvx` 服务。
 
 例如：“通过 CMCP 检查我本机 Blender 的连接，读取当前场景，然后创建一个红色立方体，给我看视口截图。先不要覆盖已有文件。”
 
@@ -84,17 +106,17 @@ xattr -dr com.apple.quarantine /Applications/CMCP.app
 
 此集成直接兼容插件的本机接口，提供场景、物体、Python、视口与任务查询工具；不是将第三方 MCP 服务的全部工具直接导入。素材平台搜索、在线生成与第三方服务端的安全模式不包含在此适配器内。未启动 Blender 时，仅 Blender 工具提示如何连接，其余 MCP 工具正常使用。
 
-## 本机 MCP 工具与工具市场
+## 本机与远程 MCP 工具及工具市场
 
-设置 →“工具”可以为这台电脑开关 CMCP 的内置工具组：文件读写、命令执行、后台任务、开发工具链、桌面操作、Blender。Blender 默认关闭。
+**设置 → 工具** 可以开关 CMCP 的内置工具组：文件读写、命令执行、后台任务、开发工具链、桌面操作、Blender（Blender 默认关闭）。通过 **适用范围** 可在全局（**所有设备**）和单台设备之间切换（单台设备单独设置后可随时点 **跟随全局** 恢复）。
 
-CMCP 还可以在这台电脑上运行其他 MCP 服务器，把它们的工具交给 VPS 上的 Claude：
+CMCP 还可以在这台电脑上运行其他本机 MCP 服务器，或连接远程 HTTPS MCP 服务，把它们的工具交给 VPS 上的 Claude：
 
-- **市场**（设置 →“市场”）：经过审核的预设，例如 Blender、Playwright、Chrome 开发者工具、长期记忆、网页抓取。每个预设固定一个版本，只包含配置和项目链接；第一次启动时由 `npx` 或 `uvx` 从官方源下载。安装后默认关闭。有新版本时会显示“更新到 x.y.z”，你确认后才会更新。
-- **粘贴配置**：设置 →“工具”→“添加”，粘贴 MCP 服务器 README 里给 Claude Desktop 的 `mcpServers` 配置即可。
-- **自己编写**：每个工具是 `mcp-tools` 文件夹（Windows 在 `user` 旁边，Mac 在 `~/Library/Application Support/CMCP/mcp-tools`）里的一个子文件夹，内含 `cmcp-tool.json`。该文件夹里的 `AGENT.md` 写明了格式和一条命令的测试方法，供人和 AI 编程助手参考。
+- **市场**（**设置 → 市场**）：经过审核的预设，例如 Blender、Playwright、Chrome 开发者工具、长期记忆、网页抓取。每个预设固定一个版本，只包含配置和项目链接；第一次启动时由 `npx` 或 `uvx` 从官方源下载。安装后默认关闭。有新版本时会显示“更新到 x.y.z”，你确认后才会更新。
+- **粘贴配置**（**设置 → 工具 → 添加**）：粘贴本机 MCP 服务器 README 里给 Claude Desktop 的 `mcpServers` 配置，或添加 **远程 HTTPS MCP 服务**（支持 Streamable HTTP 和 SSE）。需要登录的远程服务会在工具页显示 **登录账号** 按钮，打开官方登录页完成浏览器 OAuth 授权，凭据加密保存在本机并自动续期。
+- **自己编写**：每个工具是 `mcp-tools` 文件夹（Windows 在 `user` 旁边，macOS 在 `~/Library/Application Support/CMCP/mcp-tools`，Ubuntu 在 `~/.local/state/cmcp/mcp-tools`）里的一个子文件夹，内含 `cmcp-tool.json`。该文件夹里的 `AGENT.md` 写明了格式和一条命令的测试方法，供人和 AI 编程助手参考。
 
-Claude 看到的工具名是“文件夹名__工具名”，例如 `blender_mcp__get_scene_info`。CMCP 只使用电脑上已有的 Node.js、uv、Python 或 Docker，缺少时会提示。令牌和密钥保存在系统钥匙串或 Windows 加密存储里，不会写进文件夹。更新或卸载 CMCP 都会保留 `mcp-tools`。
+Claude 看到的工具名是“文件夹名__工具名”，例如 `blender_mcp__get_scene_info`。每个第三方本机工具在整台电脑上只运行一个共享进程（支持配置空闲后自动停止），工具运行中的提问会转给 VPS 上的 Claude，且支持设置 **工具展示方式**（**自动 / 完整 / 紧凑**）以适配不同客户端的工具加载能力。CMCP 只使用电脑上已有的 Node.js、uv、Python 或 Docker，缺少时会提示。令牌和密钥保存在 Windows 加密存储、macOS 钥匙串或 Linux 密钥环中，不会写进文件夹。更新或卸载 CMCP 都会保留 `mcp-tools`。
 
 **提交预设**：新增 `app/mcp-presets/<id>.json`（固定软件包版本）并发起 Pull Request。规则和 CI 的检查方法见 `app/mcp-tools-template/AGENT.md` 第 8 节。
 
@@ -110,25 +132,37 @@ Claude 看到的工具名是“文件夹名__工具名”，例如 `blender_mcp_
 
 **关闭窗口后会怎样？**
 
-取决于 **设置 → 通用 → 关闭时最小化到托盘**（macOS 上是 **关闭时最小化到菜单栏**）。开启时保留已连接的设备；关闭后，关闭窗口会退出并断开全部连接。
+取决于 **设置 → 通用 → 关闭时最小化到托盘**（macOS 上是 **关闭时最小化到菜单栏**）。开启时保留已连接的设备；关闭后（或在 Ubuntu 托盘服务不可用时），关闭窗口会退出并断开全部连接。
 
 **怎么更新？**
 
-打开 **设置 → 关于 → 检查更新**，CMCP 会自动下载并校验更新。在 macOS 上，如果新版本启动失败，会自动回到原来的版本。更新需要修改 CMCP 所在文件夹的权限，所以装在“应用程序”时请用管理员账户更新。临时签名的应用更新后，macOS 可能要求你重新授予辅助功能等权限。
+打开 **设置 → 关于 → 检查更新**，CMCP 会按当前平台和架构选择可用的最新稳定版，并自动下载校验。
+
+- **Windows**：自动下载、校验并完成更新。
+- **macOS**：如果新版本启动失败，会自动回到原来的版本。更新需要修改 CMCP 所在文件夹的权限，所以装在“应用程序”时请用管理员账户更新。临时签名的应用更新后，macOS 可能要求你重新授予辅助功能等权限。
+- **Ubuntu**：应用内更新不需要 `sudo` 密码，校验通过的版本保存在 `~/.local/state/cmcp/updates`，启动失败时会自动回退到旧版本；也可以直接运行 `sudo apt install ./CMCP-<版本号>-linux-x64.deb` 升级。
 
 **怎么卸载？**
 
-在 Windows 上打开 **设置 → 关于 → 卸载 CMCP**，用安装向导安装的版本也可以从系统的“已安装的应用”里卸载。它会断开全部连接，尽可能移除云电脑上的 Claude 配置，并删除本机保存的地址、密码和设置。安装版会同时删除程序文件和快捷方式；便携版请之后手动删除程序文件夹和桌面快捷方式。
+在 **Windows** 上打开 **设置 → 关于 → 卸载 CMCP**，用安装向导安装的版本也可以从系统的“已安装的应用”里卸载。它会断开全部连接，尽可能移除云电脑上的 Claude 配置，并删除本机保存的地址、密码和设置。安装版会同时删除程序文件和快捷方式；便携版请之后手动删除程序文件夹和桌面快捷方式。
 
-在 macOS 上打开 **设置 → 关于 → 卸载 CMCP**。它同样会断开全部连接，尽可能移除云电脑上的 Claude 配置，并删除应用、`~/Library/Application Support/CMCP` 里的数据、钥匙串中保存的密码和登录项。云电脑未连接又没有保存密码时无法移除它上面的配置，CMCP 会告诉你有几台未移除。如果已经把应用拖进废纸篓，可以运行下面的命令删除数据，再到“钥匙串访问”中删除名为 `CMCP Mac cloud password` 的项目：
+在 **macOS** 上打开 **设置 → 关于 → 卸载 CMCP**。它同样会断开全部连接，尽可能移除云电脑上的 Claude 配置，并删除应用、`~/Library/Application Support/CMCP` 里的数据、钥匙串中保存的密码和登录项。云电脑未连接又没有保存密码时无法移除它上面的配置，CMCP 会告诉你有几台未移除。如果已经把应用拖进废纸篓，可以运行下面的命令删除数据，再到“钥匙串访问”中删除名为 `CMCP Mac cloud password` 的项目：
 
 ```bash
 rm -rf ~/Library/Application\ Support/CMCP
 ```
 
+在 **Ubuntu** 上运行：
+
+```bash
+sudo apt remove cmcp
+```
+
+这会移除应用程序包，同时保留你的设置、`mcp-tools` 和密钥环密码。如果想一并清除某台设备保存在密钥环中的密码，请在卸载前先在 CMCP 中删除该设备。
+
 **日志在哪里？**
 
-打开 **设置 → 关于 → 日志文件夹**。在 Windows 上，错误会写入程序文件夹里的 `user\error.log`。在 macOS 上，日志和设置都保存在 `~/Library/Application Support/CMCP`。
+打开 **设置 → 关于 → 日志文件夹**。在 Windows 上，错误会写入程序文件夹里的 `user\error.log`。在 macOS 上，日志和设置都保存在 `~/Library/Application Support/CMCP`。在 Ubuntu 上，日志和状态文件保存在 `~/.local/state/cmcp`（受 `XDG_STATE_HOME` / `CMCP_STATE_DIR` 影响）。
 
 **CMCP 是 Anthropic 的产品吗？**
 
