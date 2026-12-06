@@ -83,5 +83,9 @@ export function startClaudewebMcp({url,agent,passwordFor,machine,catalog,forward
   })();
   signal.addEventListener('abort',stop,{once:true});
   if(signal.aborted)void stop();
-  return {stop,async browserCode(){await authentication;if(!token)return null;return (await request('/api/auth/cmcp/session-code',{},true)).code;}};
+  return {
+    stop,
+    session(){return !token||controller.signal.aborted?null:{url,agent,token};},
+    async browserCode(){await authentication;if(!token)return null;return (await request('/api/auth/cmcp/session-code',{},true)).code;},
+  };
 }

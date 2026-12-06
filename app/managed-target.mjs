@@ -145,8 +145,10 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
               const agent=useBackup?(record.backupAgent=agentFor(url,await proxyFor(url,signal))):record.agent;
               signal.throwIfAborted();
               webState='connecting';
+              record.deviceId=device||'';
               record.link=startWebBridge({url,agent,passwordFor:()=>passwordFor(name,signal),machine,catalog,forward,signal,device:device||'',policy,
                 status:(state,message)=>{bridgeState={state,message};webState=state;if(policy)publishChannels();else if(current()&&!signal.aborted)publish(t.name,state,message);}});
+              record.claudewebSession=()=>record.link?.session?.()??null;
             } catch(error) {
               if (!policy?.dual || signal.aborted) throw error;
               webState='config-error';

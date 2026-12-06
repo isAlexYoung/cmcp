@@ -2,6 +2,8 @@ import {readTunnelTargets,acquireWebTunnel} from './ssh-web.mjs';
 import {readSshLogin,stopStandaloneSsh} from './ssh-terminal.mjs';
 import {configureClaudewebTargets} from './connection-policy.mjs';
 import {networkRevision} from './network-policy.mjs';
+import {createLocalAgentMcp} from './local-agent-mcp.mjs';
+import {localAgentRevision} from './local-agent-settings.mjs';
 import express from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
@@ -185,7 +187,44 @@ const targetsFile = path.join(stateDir, 'cloudpc-targets.json');
 const status = new StatusBoard(path.join(stateDir, 'link-status.json'));
 let connections;
 const entriesFile = path.join(stateDir, 'browser-entries.json');
+const localAgentStatusFile = path.join(stateDir, 'local-agent-status.json');
 let browserEntriesCache = '';
+let localAgentRev = '';
+let localAgentTimer = null;
+function writeLocalAgentStatus(snapshot) {
+  try {
+    const body = JSON.stringify({ pid: process.pid, version: bridgeVersion, ...snapshot });
+    fs.writeFileSync(localAgentStatusFile + '.tmp', body);
+    fs.renameSync(localAgentStatusFile + '.tmp', localAgentStatusFile);
+  } catch {}
+}
+function listClaudewebDevices() {
+  let labels = {};
+  try {
+    const prefs = readJson(path.join(stateDir, 'ui-preferences.json'));
+    if (Array.isArray(prefs?.cards)) {
+      for (const c of prefs.cards) if (c?.name && c?.label) labels[c.name] = c.label;
+    }
+  } catch {}
+  try {
+    const logins = readCloudcliLogins(stateDir);
+    for (const l of logins) if (l?.name && l?.label && !labels[l.name]) labels[l.name] = l.label;
+  } catch {}
+  const list = [];
+  for (const r of connections?.values() || []) {
+    if (!r?.claudeweb || typeof r.claudewebSession !== 'function') continue;
+    const id = r.deviceId || r.name;
+    list.push({ id, label: labels[id] || labels[r.name] || id, url: r.url, session: r.claudewebSession });
+  }
+  return list;
+}
+const localAgentMcp = createLocalAgentMcp({ stateDir, listDevices: listClaudewebDevices, log });
+function syncLocalAgent(force = false) {
+  const rev = localAgentRevision(stateDir);
+  if (!force && rev === localAgentRev) return;
+  localAgentRev = rev;
+  void localAgentMcp.sync().then(writeLocalAgentStatus).catch(() => {});
+}
 function writeBrowserEntries() {
   const targets = (connections?.values() || []).filter(r => r.gateway).map(r => ({ name:r.name, url:r.url, launchUrl:r.gateway.launchUrl }));
   const body = JSON.stringify({pid:process.pid,version:bridgeVersion,targets});
@@ -261,12 +300,18 @@ function startLinks() {
     }),
   });
   writeBrowserEntries();
+  syncLocalAgent(true);
+  localAgentTimer = setInterval(() => syncLocalAgent(false), 1000);
+  localAgentTimer.unref();
 }
 let stopping = false;
 async function stop(code = 0) {
   if (stopping) return;
   stopping = true;
+  if (localAgentTimer) clearInterval(localAgentTimer);
   listener.close();
+  await localAgentMcp.close().catch(() => {});
+  try { fs.unlinkSync(localAgentStatusFile); } catch {}
   await connections?.close();
   try { fs.unlinkSync(entriesFile); } catch {}
   await windows.close().catch(() => {});
@@ -284,5 +329,5 @@ process.on('SIGTERM', () => stop());
 // A non-elevated Start/Stop window can request shutdown of a service previously
 // started as administrator through this account's private state directory.
 const checkStopFlag = () => { if (fs.existsSync(path.join(stateDir, 'stopped.flag'))) stop(); };
-try { fs.watch(stateDir, (_, name) => { if (!name || name === 'stopped.flag') checkStopFlag(); }).unref(); } catch {}
+try { fs.watch(stateDir, (_, name) => { if (!name || name === 'stopped.flag') checkStopFlag(); if (!name || name === 'application-preferences.json' || name === 'local-agent-token') syncLocalAgent(false); }).unref(); } catch {}
 setInterval(checkStopFlag, 150).unref();

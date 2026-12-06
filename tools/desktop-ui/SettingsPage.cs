@@ -31,6 +31,7 @@ namespace CMCP {
         bool laying,updateAvailable,updateReady,updateBusy,updateChecking;
         string availableVersion;
         internal string UpdateStatus="检查更新";
+        internal string StateDirectory;
         readonly UpdateProgressView updateView=new UpdateProgressView();
         UpdateProgress updateProgress;
         internal Action<Control,int,Action> AnimateContent;
@@ -188,6 +189,7 @@ namespace CMCP {
             refresh.Add(delegate{var current=Terminals.Resolve(settings.terminal,installed);terminal.Value=current==null?"":current.Id;terminal.AccessibleName=L.Text("终端");terminal.Invalidate();});
             AddRow(console,"终端","SSH 登录时使用的终端。这里只列出这台电脑已安装的终端。",terminal);
             AddRow(console,"断开连接后关闭终端","断开连接时结束这台设备的 SSH 会话，终端窗口或标签页随之关闭。只对之后打开的终端生效。",Switch("断开连接后关闭终端",()=>settings.closeTerminal,(s,on)=>s.closeTerminal=on));
+            BuildLocalAgent();
         }
         void BuildNetwork(){
             var network=AddSection("网络代理");
@@ -210,6 +212,38 @@ namespace CMCP {
                 try{change(next);settings.proxyMode=next.proxyMode;settings.proxyHost=next.proxyHost;settings.proxyPort=next.proxyPort;RefreshControls();SetFeedback("代理设置已保存，网页设备将使用新设置重连。",false);}
                 catch{SetFeedback("设置未能保存，请检查本机文件和注册表权限。",true);}
             }));
+        }
+        void BuildLocalAgent(){
+            var section=AddSection("本地 Agent 接口");
+            var toggle=Switch("允许本地 Agent 调用 ClaudeWeb",()=>settings.localAgentEnabled,(s,on)=>{s.localAgentEnabled=on;if(on&&!String.IsNullOrEmpty(StateDirectory))try{LocalAgentConfig.EnsureToken(StateDirectory);}catch{}});
+            AddRow(section,"允许本地 Agent 调用 ClaudeWeb","开启后在本机 127.0.0.1 启动 MCP 接口，方便 Codex 等多个本地 Agent 同时连接已打开的独立版 ClaudeWeb，实时查看思考过程；权限统一在 ClaudeWeb 网页中确认。",toggle);
+            var port=new EditorInput{Width=128,Cue="19428"};port.Box.Text=settings.localAgentPort.ToString();port.Box.MaxLength=5;
+            refresh.Add(delegate{port.Box.AccessibleName=L.Text("监听端口");});
+            AddRow(section,"监听端口","仅监听本机 127.0.0.1（1024–65535），方便多个 Agent 使用固定地址连接。",port);
+            AddRow(section,"应用端口","保存后立即生效，本地 Agent 使用此端口上的 /mcp 地址连接。",Command("保存端口",delegate{
+                int number;
+                if(!Int32.TryParse(port.Box.Text.Trim(),out number)||number<1024||number>65535){SetFeedback("请填写 1024–65535 之间的端口。",true);return;}
+                var next=settings.Copy();next.localAgentPort=number;
+                try{change(next);settings.localAgentPort=number;RefreshControls();SetFeedback("本地 Agent 端口已保存。",false);}
+                catch{SetFeedback("设置未能保存，请检查本机文件和注册表权限。",true);}
+            }));
+            var copy=Command("复制 Codex 配置",delegate{
+                if(!settings.localAgentEnabled){SetFeedback("未开启；开启开关后可复制配置。",true);return;}
+                try{
+                    string token=String.IsNullOrEmpty(StateDirectory)?"PREVIEW_TOKEN":LocalAgentConfig.EnsureToken(StateDirectory);
+                    Clipboard.SetText(LocalAgentConfig.CodexSnippet(settings.localAgentPort,token));
+                    SetFeedback("已复制 Codex MCP 配置。",false);
+                }catch{SetFeedback("无法读取或复制本地 Agent 配置。",true);}
+            });
+            refresh.Add(delegate{copy.Enabled=settings.localAgentEnabled;});
+            AddRow(section,()=>L.Text("连接配置"),()=>settings.localAgentEnabled?L.Text("MCP 地址：")+"http://127.0.0.1:"+settings.localAgentPort+"/mcp":L.Text("未开启；开启开关后可复制配置。"),copy);
+            var rotate=Command("重置令牌",delegate{
+                if(!settings.localAgentEnabled||String.IsNullOrEmpty(StateDirectory))return;
+                try{LocalAgentConfig.RotateToken(StateDirectory);SetFeedback("令牌已重置，请更新本地 Agent 配置。",false);}
+                catch{SetFeedback("设置未能保存，请检查本机文件和注册表权限。",true);}
+            });
+            refresh.Add(delegate{rotate.Enabled=settings.localAgentEnabled&&!String.IsNullOrEmpty(StateDirectory);});
+            AddRow(section,"访问令牌","重置后旧的 Bearer 令牌会立即失效，需要重新复制配置给本地 Agent。",rotate);
         }
         void BuildAbout(){
             var updates=AddSection("更新");

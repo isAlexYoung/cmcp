@@ -28,6 +28,8 @@ import {status as toolStatus,set as setTools,applySwitches,importText,remove as 
 import {requestRefresh,toolsRoot,toolLogFile,ID} from '../app/mcp-tools.mjs';
 import {marketView,installPreset,updatePreset} from '../app/mcp-market.mjs';
 import {startToolHost} from '../app/tool-host.mjs';
+import {createLocalAgentMcp} from '../app/local-agent-mcp.mjs';
+import {codexConfigSnippet,DEFAULT_LOCAL_AGENT_PORT,ensureLocalAgentToken,readLocalAgentToken,rotateLocalAgentToken} from '../app/local-agent-settings.mjs';
 import {spawn} from 'node:child_process';
 import {proxyKey} from './ui/network-settings.js';
 
@@ -62,6 +64,22 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
       sshOptions:id=>{const login=store.sshFor(id);return {login,ssh:'/usr/bin/ssh',env:tunnelEnvironment(login,directory)};},
       stopStandaloneSsh:async id=>{if(channelState(directory,id))await stopChannel(directory,id);},
       install:install||((target,auth,agent,signal,preparation)=>new Cloud(target.url,auth,agent,signal,preparation).install())})});
+  const localAgentMcp=createLocalAgentMcp({stateDir:directory,log,listDevices:()=>{
+    const labels=new Map(store.view(states).targets.map(t=>[t.id,t.label]));
+    const list=[];
+    for(const r of connections.values()){
+      if(!r?.claudeweb||typeof r.claudewebSession!=='function')continue;
+      const id=r.deviceId||r.name;
+      list.push({id,label:labels.get(id)||labels.get(r.name)||id,url:r.url,session:r.claudewebSession});
+    }
+    return list;
+  }});
+  await localAgentMcp.sync();
+  const localAgentView=()=>{
+    const s=localAgentMcp.status(),enabled=store.preferences.localAgentEnabled===true,port=store.preferences.localAgentPort??DEFAULT_LOCAL_AGENT_PORT;
+    const token=enabled?ensureLocalAgentToken(directory):readLocalAgentToken(directory);
+    return {...s,enabled,port,url:`http://127.0.0.1:${port}/mcp`,token,snippet:token?codexConfigSnippet({port,token}):''};
+  };
   // The device's background SSH channel, as a terminal would start it, but with no window.
   const ensureChannel=startChannel||(login=>ensureSshWorker({directory,id:login.id,owner:process.pid,ssh:'/usr/bin/ssh',env:tunnelEnvironment(login,directory),progress:()=>{}}));
   const channel=id=>{const login=store.sshFor(id);if(login)Promise.resolve().then(()=>ensureChannel(login)).catch(()=>{});};
@@ -109,7 +127,7 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
     installation.launch([process.pid,process.ppid,appPid]);
     return {uninstalled:true,cloudFailed};
   }
-  async function close({disable=false}={}){if(closing)return;closing=true;if(disable)await store.serial(()=>store.setEnabled(null,false));clearInterval(publish);await Promise.all([connections.close(),stopSshWorkers(directory)]);staticAssets.clear();await toolHost?.close();await dispatcher.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
+  async function close({disable=false}={}){if(closing)return;closing=true;if(disable)await store.serial(()=>store.setEnabled(null,false));clearInterval(publish);await Promise.all([localAgentMcp.close().catch(()=>{}),connections.close(),stopSshWorkers(directory)]);staticAssets.clear();await toolHost?.close();await dispatcher.close();server.closeAllConnections?.();await new Promise(resolve=>server.close(resolve));}
   const routes={
     '/api/state':async()=>snapshot(),
     '/api/tray':async()=>({targets:store.view(states).targets.map(t=>{
@@ -138,7 +156,9 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
     '/api/targets/cloudcli-setup/status':async input=>setupView(input.id),
     // The sudo password goes straight into this run and is not kept once it has been handed on.
     '/api/targets/cloudcli-setup/answer':async input=>{const s=setups.get(input.id);if(s?.phase!=='confirm'||!s.answer)throw Error('没有等待确认的初始化');if(input.password!==undefined&&(typeof input.password!=='string'||input.password.length>1024))throw Error('密码无效');const answer=s.answer;s.answer=null;s.phase=input.ok===true?'running':'checking';answer({ok:input.ok===true,password:input.password});return setupView(input.id);},
-    '/api/settings':input=>store.serial(()=>{store.settings(input);return {saved:true};}),
+    '/api/settings':input=>store.serial(async()=>{store.settings(input);await localAgentMcp.sync();return {saved:true,localAgent:localAgentView()};}),
+    '/api/local-agent':async()=>localAgentView(),
+    '/api/local-agent/rotate':async()=>{rotateLocalAgentToken(directory);await localAgentMcp.sync();return localAgentView();},
     // Settings > Tools: one set of switches for this Mac, shared by every connection.
     '/api/tools':async input=>toolStatus(directory,{device:typeof input?.device==='string'&&input.device?input.device:null}),
     '/api/tools/set':async input=>{setTools(directory,{group:input.group,tool:input.tool,on:input.on===true,idle:input.idle,exposure:input.exposure,'blender-offer-done':input.blenderOfferDone===true});return {saved:true};},

@@ -13,11 +13,13 @@ namespace CMCP {
         public bool autoStart,closeToTray=true,closeWeb,closeCloudcli,closeTerminal;
         public string proxyMode="auto",proxyHost="127.0.0.1";
         public int proxyPort=7890;
+        public bool localAgentEnabled;
+        public int localAgentPort=19428;
         internal static bool ValidProxyHost(string host){return !String.IsNullOrWhiteSpace(host)&&host==host.Trim()&&host.IndexOfAny(new[]{'/','\\','@','?','#',' ','\r','\n','\t'})<0&&Uri.CheckHostName(host.Trim('[',']'))!=UriHostNameType.Unknown;}
         internal bool ReadError;
         Dictionary<string,object> extra=new Dictionary<string,object>();
         internal static string PathFor(string state){return Path.Combine(state,"application-preferences.json");}
-        internal AppSettings Copy(){return new AppSettings{language=language,theme=theme,terminal=terminal,browser=browser,cloudcliBrowser=cloudcliBrowser,closeCloudcli=closeCloudcli,autoStart=autoStart,closeToTray=closeToTray,closeWeb=closeWeb,closeTerminal=closeTerminal,proxyMode=proxyMode,proxyHost=proxyHost,proxyPort=proxyPort,ReadError=ReadError,extra=new Dictionary<string,object>(extra)};}
+        internal AppSettings Copy(){return new AppSettings{language=language,theme=theme,terminal=terminal,browser=browser,cloudcliBrowser=cloudcliBrowser,closeCloudcli=closeCloudcli,autoStart=autoStart,closeToTray=closeToTray,closeWeb=closeWeb,closeTerminal=closeTerminal,proxyMode=proxyMode,proxyHost=proxyHost,proxyPort=proxyPort,localAgentEnabled=localAgentEnabled,localAgentPort=localAgentPort,ReadError=ReadError,extra=new Dictionary<string,object>(extra)};}
         internal static AppSettings Load(string state,bool defaultStartup=false){
             var result=new AppSettings{autoStart=defaultStartup};string file=PathFor(state);
             try{
@@ -28,6 +30,8 @@ namespace CMCP {
                 if(data.TryGetValue("proxyMode",out value)){if(!(value is string)||!new[]{"auto","manual","direct"}.Contains((string)value))throw new IOException();result.proxyMode=(string)value;}
                 if(data.TryGetValue("proxyHost",out value)){if(!(value is string)||!ValidProxyHost((string)value))throw new IOException();result.proxyHost=(string)value;}
                 if(data.TryGetValue("proxyPort",out value)){if(!(value is int)||(int)value<1||(int)value>65535)throw new IOException();result.proxyPort=(int)value;}
+                if(data.TryGetValue("localAgentEnabled",out value)){if(!(value is bool))throw new IOException();result.localAgentEnabled=(bool)value;}
+                if(data.TryGetValue("localAgentPort",out value)){if(!(value is int)||(int)value<1024||(int)value>65535)throw new IOException();result.localAgentPort=(int)value;}
                 if(data.TryGetValue("language",out value)){if(!(value is string)||((string)value!="zh-CN"&&(string)value!="en"))throw new IOException();result.language=(string)value;}
                 if(data.TryGetValue("theme",out value)){if(!(value is string)||((string)value!=""&&(string)value!="light"&&(string)value!="dark"&&(string)value!="system"))throw new IOException();result.theme=(string)value==""?"system":(string)value;}
                 if(data.TryGetValue("terminal",out value)){if(!(value is string))throw new IOException();result.terminal=(string)value;}
@@ -47,13 +51,14 @@ namespace CMCP {
         }
         internal void Save(string state){
             if(!new[]{"auto","manual","direct"}.Contains(proxyMode)||!ValidProxyHost(proxyHost)||proxyPort<1||proxyPort>65535)throw new IOException("Invalid proxy settings");
+            if(localAgentPort<1024||localAgentPort>65535)throw new IOException("Invalid local agent port");
             if(ReadError)throw new IOException("设置文件损坏，未覆盖原文件。");
             Directory.CreateDirectory(state);string file=PathFor(state),temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
             using(var mutex=new Mutex(false,"Local\\CMCP-AppSettings-"+DesktopKey(state))){bool owned=false;try{
                 try{owned=mutex.WaitOne(5000);}catch(AbandonedMutexException){owned=true;}if(!owned)throw new IOException("设置正在保存。");
                 var current=Load(state);if(current.ReadError)throw new IOException("设置文件损坏，未覆盖原文件。");
                 var data=current.extra;data["schema"]=1;data["language"]=language;data["theme"]=theme;data["terminal"]=terminal;data["browser"]=browser;data["cloudcliBrowser"]=cloudcliBrowser;data["closeCloudcli"]=closeCloudcli;data["closeWeb"]=closeWeb;data["closeTerminal"]=closeTerminal;data["autoStart"]=autoStart;data["closeToTray"]=closeToTray;data["closeAction"]=closeToTray?"tray":"exit";
-                data["proxyMode"]=proxyMode;data["proxyHost"]=proxyHost;data["proxyPort"]=proxyPort;
+                data["proxyMode"]=proxyMode;data["proxyHost"]=proxyHost;data["proxyPort"]=proxyPort;data["localAgentEnabled"]=localAgentEnabled;data["localAgentPort"]=localAgentPort;
                 string json=new JavaScriptSerializer().Serialize(data);if(Encoding.UTF8.GetByteCount(json)>32768)throw new IOException("设置文件过大。");
                 File.WriteAllText(temp,json,new UTF8Encoding(false));
                 if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);
@@ -62,6 +67,29 @@ namespace CMCP {
         static string DesktopKey(string state){using(var hash=System.Security.Cryptography.SHA256.Create())return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(state).ToLowerInvariant()))).Replace("-","").Substring(0,20);}
         internal bool IsDark(bool previous){if(theme=="dark")return true;if(theme=="light")return false;return SystemDark(false,previous);}
         internal static bool SystemDark(bool tray,bool fallback){try{using(var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))return Convert.ToInt32(key==null?1:key.GetValue(tray?"SystemUsesLightTheme":"AppsUseLightTheme",1))==0;}catch{return fallback;}}
+    }
+    internal static class LocalAgentConfig {
+        internal static string TokenPath(string state){return Path.Combine(state,"local-agent-token");}
+        static bool ValidToken(string value){if(String.IsNullOrEmpty(value)||value.Length<48||value.Length>128)return false;for(int i=0;i<value.Length;i++){char c=value[i];if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;}return true;}
+        internal static string ReadToken(string state){
+            if(String.IsNullOrEmpty(state))return "";
+            string file=TokenPath(state);
+            try{if(!File.Exists(file)||new FileInfo(file).Length>512)return "";string text=File.ReadAllText(file,Encoding.UTF8).Trim();return ValidToken(text)?text:"";}catch{return "";}
+        }
+        internal static string EnsureToken(string state){string existing=ReadToken(state);return String.IsNullOrEmpty(existing)?RotateToken(state):existing;}
+        internal static string RotateToken(string state){
+            if(String.IsNullOrEmpty(state))throw new IOException("State directory unavailable");
+            Directory.CreateDirectory(state);
+            var bytes=new byte[32];using(var rng=new System.Security.Cryptography.RNGCryptoServiceProvider())rng.GetBytes(bytes);
+            string token=BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant();
+            string file=TokenPath(state),temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+            File.WriteAllText(temp,token+"\n",new UTF8Encoding(false));
+            try{if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);}finally{if(File.Exists(temp))File.Delete(temp);}
+            return token;
+        }
+        internal static string CodexSnippet(int port,string token){
+            return "[mcp_servers.cmcp_claudeweb]\r\nurl = \"http://127.0.0.1:"+port+"/mcp\"\r\nhttp_headers = { Authorization = \"Bearer "+token+"\" }";
+        }
     }
     internal sealed class BrowserChoice {internal string Id,Label,Path;}
     // A page CMCP may close later opens in the chosen browser with a profile of its own:

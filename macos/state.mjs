@@ -7,6 +7,7 @@ import {atomicWrite, privateDir, safeFile, readConfig, normalizeUrl, STATE} from
 import {sshProblem} from './ssh.mjs';
 import {cloudcliName,cloudcliTargets,cloudcliOrigin,readCloudcliKinds,usesSshTools} from '../app/cloudcli.mjs';
 import {validRunAs} from '../app/ssh-mcp.mjs';
+import {localAgentSettings} from '../app/local-agent-settings.mjs';
 import {proxySettings} from './ui/network-settings.js';
 
 const iconPattern = /^data:image\/(?:png|jpeg|x-icon|vnd.microsoft.icon);base64,[A-Za-z0-9+/=]+$/;
@@ -24,7 +25,7 @@ export class ManagerState {
   write(name,value){atomicWrite(path.join(this.directory,name),JSON.stringify(value,null,2));}
   serial(action){const promise=this.chain.then(action);this.chain=promise.catch(()=>{});return promise;}
   validateControls(){if(this.controls.schema!==1||!Array.isArray(this.controls.targets)||this.controls.targets.length>400)throw Error('Invalid controls');const seen=new Set();for(const t of this.controls.targets){if(typeof t.name!=='string'||seen.has(t.name)||typeof t.enabled!=='boolean'||typeof t.revision!=='string')throw Error('Invalid controls');seen.add(t.name);}}
-  validatePreferences(p){proxySettings(p);if(p.schema!==1||!['zh-CN','en'].includes(p.language)||!['light','dark','system'].includes(p.theme)||!['tray','exit'].includes(p.closeAction)||typeof p.autoStart!=='boolean'||typeof p.shortcutPrompt!=='boolean'||(p.terminal!==undefined&&(typeof p.terminal!=='string'||p.terminal.length>32))||(p.browser!==undefined&&(typeof p.browser!=='string'||p.browser.length>32))||(p.closeWeb!==undefined&&typeof p.closeWeb!=='boolean')||(p.cloudcliBrowser!==undefined&&(typeof p.cloudcliBrowser!=='string'||p.cloudcliBrowser.length>32))||(p.closeCloudcli!==undefined&&typeof p.closeCloudcli!=='boolean')||(p.closeTerminal!==undefined&&typeof p.closeTerminal!=='boolean'))throw Error('设置格式无效');}
+  validatePreferences(p){proxySettings(p);localAgentSettings(p);if(p.schema!==1||!['zh-CN','en'].includes(p.language)||!['light','dark','system'].includes(p.theme)||!['tray','exit'].includes(p.closeAction)||typeof p.autoStart!=='boolean'||typeof p.shortcutPrompt!=='boolean'||(p.terminal!==undefined&&(typeof p.terminal!=='string'||p.terminal.length>32))||(p.browser!==undefined&&(typeof p.browser!=='string'||p.browser.length>32))||(p.closeWeb!==undefined&&typeof p.closeWeb!=='boolean')||(p.cloudcliBrowser!==undefined&&(typeof p.cloudcliBrowser!=='string'||p.cloudcliBrowser.length>32))||(p.closeCloudcli!==undefined&&typeof p.closeCloudcli!=='boolean')||(p.closeTerminal!==undefined&&typeof p.closeTerminal!=='boolean'))throw Error('设置格式无效');}
   // SSH details stay out of web targets; the independent SSH MCP worker reads them.
   validateSsh(){const s=this.ssh;if(s.routes!==undefined&&(!s.routes||typeof s.routes!=='object'||Array.isArray(s.routes)||Object.keys(s.routes).length>100||Object.values(s.routes).some(r=>!r||typeof r!=='object'||Object.keys(r).some(app=>!['web','cloudcli'].includes(app))||Object.values(r).some(v=>!['url','ssh'].includes(v)))))throw Error('Invalid SSH routes');if(s.schema!==1||!Array.isArray(s.logins)||!Array.isArray(s.order)||s.logins.length>100)throw Error('本地设置损坏，原文件已保留');if([...this.targets,...s.logins].some(t=>!t||(t.hideAddress!==undefined&&typeof t.hideAddress!=="boolean")))throw Error("本地设置损坏，原文件已保留");if(s.modes!==undefined&&(!s.modes||typeof s.modes!=="object"||Array.isArray(s.modes)||Object.keys(s.modes).length>100||Object.entries(s.modes).some(([id,mode])=>!/^[a-f0-9-]{36}$/.test(id)||!["web","cloudcli","ssh"].includes(mode))))throw Error("本地设置损坏，原文件已保留");const seen=new Set();for(const l of s.logins){if(!l||!/^[a-f0-9-]{36}$/.test(l.id)||seen.has(l.id)||sshProblem(l)||(l.credentialId!==undefined&&!/^[a-f0-9-]{36}$/.test(l.credentialId))||(l.cloudcliUser!==undefined&&l.cloudcliUser!==''&&!validRunAs(l.cloudcliUser))||(l.dualConnection!==undefined&&typeof l.dualConnection!=='boolean')||(l.sshAutoStart!==undefined&&l.sshAutoStart!==null&&typeof l.sshAutoStart!=='boolean'))throw Error('本地设置损坏，原文件已保留');seen.add(l.id);}}
   loginMode(id){return this.ssh.modes?.[id]||(this.sshFor(id)?.active?'ssh':this.targets.some(t=>t.id===id)?'web':this.sshFor(id)?'ssh':this.cloudcliFor(id)?'cloudcli':'web');}
@@ -180,7 +181,7 @@ export class ManagerState {
   settings(value){
     if(value?.linuxAdminRequests!==undefined&&typeof value.linuxAdminRequests!=='boolean')throw Error('设置格式无效');
     const next={...this.preferences,...value,schema:1};
-    Object.assign(next,proxySettings(next));
+    Object.assign(next,proxySettings(next),localAgentSettings(next));
     this.validatePreferences(next);
     this.write('application-preferences.json',next);
     this.preferences=next;

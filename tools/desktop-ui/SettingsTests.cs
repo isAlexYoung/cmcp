@@ -14,6 +14,7 @@ namespace CMCP {
         internal static void NativeWheel(Control target,int delta,bool pump=true){var point=target.PointToScreen(new Point(10,10));SendMessage(target.Handle,0x20a,new IntPtr(delta<<16),new IntPtr((point.Y<<16)|(point.X&0xffff)));if(pump)Application.DoEvents();}
         internal static void Run(string directory,Action<bool,string> check){
             NetworkTests(directory,check);
+            LocalAgentTests(directory,check);
             ToggleScrollTests(check);
             string state=Path.Combine(directory,"settings-test");Directory.CreateDirectory(state);
             var options=AppSettings.Load(state);check(!options.autoStart&&options.closeToTray&&options.language=="zh-CN","fresh settings use Chinese and default to hiding in tray");
@@ -130,6 +131,31 @@ namespace CMCP {
                 port.Box.Text="7897";save.AccessibilityObject.DoDefaultAction();check(changes==1&&result.proxyMode=="manual"&&result.proxyPort==7897,"explicit Save applies the complete proxy draft once");
                 mode.Choose("direct");save.AccessibilityObject.DoDefaultAction();check(changes==2&&result.proxyMode=="direct"&&!host.Enabled,"direct mode is an explicit saved choice");
                 foreach(int width in new[]{660,1100}){form.ClientSize=new Size(width,600);Application.DoEvents();check(host.Right<=sheet.ClientSize.Width&&port.Right<=sheet.ClientSize.Width&&!page.Viewport.NativeBarsVisible,"proxy form fits the settings viewport at "+width);}
+            }
+        }
+        static void LocalAgentTests(string directory,Action<bool,string> check){
+            string state=Path.Combine(directory,"local-agent-settings");Directory.CreateDirectory(state);
+            var fresh=AppSettings.Load(state);
+            check(!fresh.localAgentEnabled&&fresh.localAgentPort==19428,"local agent MCP defaults to off on port 19428");
+            fresh.localAgentEnabled=true;fresh.localAgentPort=21428;fresh.Save(state);
+            var loaded=AppSettings.Load(state);
+            check(!loaded.ReadError&&loaded.localAgentEnabled&&loaded.localAgentPort==21428&&loaded.Copy().localAgentPort==21428,"local agent settings persist and copy");
+            string original=File.ReadAllText(AppSettings.PathFor(state));fresh.localAgentPort=80;bool rejected=false;try{fresh.Save(state);}catch{rejected=true;}
+            check(rejected&&File.ReadAllText(AppSettings.PathFor(state))==original,"privileged local agent ports below 1024 are rejected");
+            string t1=LocalAgentConfig.EnsureToken(state),t2=LocalAgentConfig.RotateToken(state);
+            string snippet=LocalAgentConfig.CodexSnippet(21428,t2);
+            check(t1.Length==64&&t2.Length==64&&t1!=t2&&snippet.Contains("127.0.0.1:21428/mcp")&&snippet.Contains(t2),"local agent token generation, rotation and Codex TOML snippet work");
+            using(var form=new Form{ClientSize=new Size(760,600)}){
+                int changes=0;AppSettings result=null;
+                var page=new SettingsPage(new AppSettings(),Palette.Create(false),next=>{changes++;result=next;},delegate{});
+                form.Controls.Add(page);form.Show();page.ShowConnect();Application.DoEvents();
+                var sheet=page.Viewport.Controls[0];
+                var portBox=sheet.Controls.OfType<EditorInput>().Single(f=>f.Box.AccessibleName=="监听端口");
+                var savePort=sheet.Controls.OfType<ModernButton>().Single(b=>b.Text=="保存端口");
+                portBox.Box.Text="80";savePort.AccessibilityObject.DoDefaultAction();
+                check(changes==0,"invalid local agent port in UI is rejected before saving");
+                portBox.Box.Text="22428";savePort.AccessibilityObject.DoDefaultAction();
+                check(changes==1&&result.localAgentPort==22428,"valid local agent port saves from Settings > Connections");
             }
         }
         static void ToggleScrollTests(Action<bool,string> check){
