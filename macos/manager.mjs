@@ -29,6 +29,7 @@ import {requestRefresh,toolsRoot,toolLogFile,ID} from '../app/mcp-tools.mjs';
 import {marketView,installPreset,updatePreset} from '../app/mcp-market.mjs';
 import {startToolHost} from '../app/tool-host.mjs';
 import {createLocalAgentMcp} from '../app/local-agent-mcp.mjs';
+import {writeLocalAgentConfig} from '../app/local-agent-config.mjs';
 import {codexConfigSnippet,DEFAULT_LOCAL_AGENT_PORT,ensureLocalAgentToken,readLocalAgentToken,rotateLocalAgentToken} from '../app/local-agent-settings.mjs';
 import {spawn} from 'node:child_process';
 import {proxyKey} from './ui/network-settings.js';
@@ -38,7 +39,7 @@ const resources=path.join(path.dirname(fileURLToPath(import.meta.url)),'ui');
 // https://fetch.spec.whatwg.org/#port-blocking
 const browserBlockedPorts=new Set([0,1,7,9,11,13,15,17,19,20,21,22,23,25,37,42,43,53,69,77,79,87,95,101,102,103,104,109,110,111,113,115,117,119,123,135,137,139,143,161,179,389,427,465,512,513,514,515,526,530,531,532,540,548,554,556,563,587,601,636,989,990,993,995,1719,1720,1723,2049,3659,4045,4190,5060,5061,6000,6566,6665,6666,6667,6668,6669,6679,6697,10080]);
 const equal=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
-export async function createManager({directory=STATE,secrets=keychain,proxy=proxyFor,dispatcher:injected,detectShared,install,installation=currentInstallation(directory),removeCloud,version=VERSION,platform=process.platform,arch=process.arch,launchTerminal=openTerminal,terminals=detectTerminals,channelState=sshWorkerState,stopChannel=stopSshWorker,browsers=detectBrowsers,openBrowserPage=openPage,closeBrowserPages=closePages,closeTerminals=closeSessions,checkUpdate=checkRelease,prepareUpdate=downloadUpdate,startChannel,setupCloudcli=runSetup,toolSecrets,tunnelEnvironment=webTunnelEnvironment,platformLabel='macos-'+arch,capabilities,openLocal}={}){
+export async function createManager({directory=STATE,secrets=keychain,proxy=proxyFor,dispatcher:injected,detectShared,install,installation=currentInstallation(directory),removeCloud,version=VERSION,platform=process.platform,arch=process.arch,launchTerminal=openTerminal,terminals=detectTerminals,channelState=sshWorkerState,stopChannel=stopSshWorker,browsers=detectBrowsers,openBrowserPage=openPage,closeBrowserPages=closePages,closeTerminals=closeSessions,checkUpdate=checkRelease,prepareUpdate=downloadUpdate,startChannel,setupCloudcli=runSetup,toolSecrets,tunnelEnvironment=webTunnelEnvironment,platformLabel='macos-'+arch,capabilities,openLocal,writeAgentConfig=writeLocalAgentConfig}={}){
   const store=new ManagerState(directory,secrets),token=randomBytes(32).toString('hex'),states={};
   const networkProxy=url=>proxy(url,{preferences:store.preferences,directory});
   const dispatcher=injected||await createDispatcher({roots:store.config.roots,stateDir:directory});
@@ -158,6 +159,7 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
     '/api/targets/cloudcli-setup/answer':async input=>{const s=setups.get(input.id);if(s?.phase!=='confirm'||!s.answer)throw Error('没有等待确认的初始化');if(input.password!==undefined&&(typeof input.password!=='string'||input.password.length>1024))throw Error('密码无效');const answer=s.answer;s.answer=null;s.phase=input.ok===true?'running':'checking';answer({ok:input.ok===true,password:input.password});return setupView(input.id);},
     '/api/settings':input=>store.serial(async()=>{store.settings(input);await localAgentMcp.sync();return {saved:true,localAgent:localAgentView()};}),
     '/api/local-agent':async()=>localAgentView(),
+    '/api/local-agent/write-config':input=>store.serial(()=>writeAgentConfig(directory,input.agent)),
     '/api/local-agent/rotate':async()=>{rotateLocalAgentToken(directory);await localAgentMcp.sync();return localAgentView();},
     // Settings > Tools: one set of switches for this Mac, shared by every connection.
     '/api/tools':async input=>toolStatus(directory,{device:typeof input?.device==='string'&&input.device?input.device:null}),

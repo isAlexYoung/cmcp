@@ -325,7 +325,8 @@ namespace CMCP {
                 only.Delete.PerformClick();Pump();check(!form.Cards.ContainsKey(only.Target.Name)&&form.Ssh.Get(only.Target.Name)==null,"deleting an SSH-only device removes its details");
                 form.OpenSettings();Pump();form.Settings.ShowConnect();Pump();
                 var fields=form.Settings.Viewport.Controls[0].Controls.OfType<DropdownField>().Where(f=>f.AccessibleName!=L.Text("代理模式")).ToArray();
-                check(fields.Length==3&&fields[0].Value==""&&fields[1].Value==""&&fields[2].Value==Terminals.Resolve("",Terminals.Detect()).Id,"the connection page shows the browser and terminal dropdowns");
+                fields.Last().Choose("deepseek");
+                check(fields.Length==4&&fields[0].Value==""&&fields[1].Value==""&&fields[2].Value==Terminals.Resolve("",Terminals.Detect()).Id&&fields[3].AccessibleName==L.Text("本地 Agent")&&fields[3].Value=="deepseek","the connection page shows browser, terminal and local Agent dropdowns");
                 fields[2].Choose("cmd");Pump();check(form.Options.terminal=="cmd"&&fields[2].Value=="cmd","the chosen terminal is kept");
                 var switches=form.Settings.Viewport.Controls[0].Controls.OfType<ToggleSwitch>().ToArray();
                 check(switches.Length==4&&!switches[0].Enabled&&!switches[0].Checked&&!switches[1].Enabled&&switches[2].Enabled&&switches[3].Enabled&&!switches[3].Checked,"closing the page needs a specific browser, closing the terminal does not, and local agent starts off");

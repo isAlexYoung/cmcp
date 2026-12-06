@@ -25,4 +25,4 @@ Portable releases bundle the official Node.js Windows x64 runtime. Its license a
 
 ## JavaScript dependencies
 
-Direct dependencies are pinned in `app/package.json` and `app/package-lock.json`: `@modelcontextprotocol/sdk`, `@modelcontextprotocol/server-filesystem`, `express`, and `ws`. Their own license files and the licenses of included transitive packages are retained in the release's `app/node_modules` tree.
+Direct dependencies are pinned in `app/package.json` and `app/package-lock.json`: `@modelcontextprotocol/sdk`, `@modelcontextprotocol/server-filesystem`, `express`, `jsonc-parser`, `toml-eslint-parser`, `ws`, and `yaml`. Their own license files and the licenses of included transitive packages are retained in the release's `app/node_modules` tree.

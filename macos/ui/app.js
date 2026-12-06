@@ -15,6 +15,8 @@ let token=location.hash.slice(1),data={targets:[],preferences:{language:'zh-CN',
 history.replaceState(null,'',location.pathname);
 let ringState={};
 const english={
+  '本地 Agent':'Local Agent','选择要写入 MCP 配置的本地应用。':'Choose the local app to configure.','写入配置':'Write config','安装或更新 CMCP 的 MCP 连接，写入后请重启所选应用。':'Add or update the CMCP connection, then restart the selected app.','配置已写入，请重启 {0}。':'Configuration written. Restart {0}.',
+  'Agent 配置格式无效，未写入。':'The Agent configuration could not be parsed. No changes were written.','已存在同名 MCP 配置，请先检查该配置。':'An MCP entry with that name already exists. Check it before retrying.','无法写入 Agent 配置，请检查文件权限后重试。':'Could not write the Agent configuration. Check file permissions and retry.','Agent 配置刚刚发生变化，请重试。':'The Agent configuration changed. Retry the write.','请先开启本地 Agent 接口。':'Enable the Local Agent API first.','Agent 配置路径必须是绝对路径。':'The Agent configuration path must be absolute.','不支持此本地 Agent。':'This local Agent is not supported.',
   '网络代理':'Network proxy','代理模式':'Proxy mode','自动（系统 / 环境变量）':'Automatic (system / environment)','手动 HTTP 代理':'Manual HTTP proxy','直接连接':'Direct connection','代理地址':'Proxy host','代理端口':'Proxy port','应用代理':'Apply proxy','保存代理':'Save proxy',
   '本地 Agent 接口':'Local Agent API','允许本地 Agent 调用 ClaudeWeb':'Allow local Agents to chat with ClaudeWeb','开启后在本机 127.0.0.1 启动 MCP 接口，方便 Codex 等多个本地 Agent 同时连接已打开的独立版 ClaudeWeb，实时查看思考过程；权限统一在 ClaudeWeb 网页中确认。':'Starts a local 127.0.0.1 MCP endpoint so multiple local Agents (such as Codex) can chat with connected standalone ClaudeWeb instances and view live thinking. All tool permissions remain in ClaudeWeb.','监听端口':'Listening port','仅监听本机 127.0.0.1（1024–65535），方便多个 Agent 使用固定地址连接。':'Binds only to 127.0.0.1 (1024–65535) so multiple local Agents share one stable address.','保存端口':'Save port','请填写 1024–65535 之间的端口。':'Enter a port between 1024 and 65535.','本地 Agent 接口已保存':'Local Agent settings saved','连接配置':'Connection config','复制 Codex 配置':'Copy Codex config','重置令牌':'Rotate token','已复制 Codex MCP 配置':'Codex MCP config copied','令牌已重置，请更新本地 Agent 配置':'Token rotated; update your local Agent config','运行中：':'Running: ','未开启；开启开关后可复制配置。':'Off. Turn on the switch to copy configuration.',
   '手动模式连接失败时会报错，不会回退直连。':'Manual proxy failures are reported; connections never fall back to direct.',
@@ -414,38 +416,65 @@ function settingsColumn(){const column=el('div','settings-column');updateUI=null
     rows.push(row('断开连接后关闭终端','断开连接时结束这台设备的 SSH 会话，终端窗口随之关闭。只对之后打开的终端生效。',toggle('closeTerminal',data.preferences.closeTerminal===true,on=>saveSettings({closeTerminal:on}))));
     section('SSH',...rows);
     {
-    const enabled=data.preferences.localAgentEnabled===true;
-    const portVal=data.preferences.localAgentPort??19428;
-    const agentSwitch=toggle('localAgentEnabled',enabled,async on=>{await saveSettings({localAgentEnabled:on});if(page==='connect')root.querySelector('.settings-column')?.replaceWith(settingsColumn());});
+    let enabled=data.preferences.localAgentEnabled===true;
+    let portVal=data.preferences.localAgentPort??19428;
     const agentPort=el('input','proxy-port');agentPort.type='number';agentPort.min='1024';agentPort.max='65535';agentPort.step='1';agentPort.value=String(portVal);agentPort.setAttribute('aria-label',t('监听端口'));
-    const savePort=button('保存端口',async()=>{
-      const p=Number(agentPort.value);
-      if(!Number.isInteger(p)||p<1024||p>65535){toast('请填写 1024–65535 之间的端口。');return;}
-      savePort.disabled=true;
-      try{await saveSettings({localAgentPort:p});if(page==='connect')root.querySelector('.settings-column')?.replaceWith(settingsColumn());}
-      finally{savePort.disabled=false;}
-    },{classes:'soft'});
-    const portWrap=el('div','tool-actions');portWrap.append(agentPort,savePort);
     const copyBtn=button('复制 Codex 配置',async()=>{
       const info=await api('local-agent',{});
       if(!info.snippet){toast('未开启；开启开关后可复制配置。');return;}
       await native('copy',{text:info.snippet});toast('已复制 Codex MCP 配置');
-    },{classes:'soft'});copyBtn.disabled=!enabled;
+    },{classes:'soft'});
     const rotateBtn=button('重置令牌',async()=>{
       await api('local-agent/rotate',{});toast('令牌已重置，请更新本地 Agent 配置');
-    },{classes:'soft'});rotateBtn.disabled=!enabled;
+    },{classes:'soft'});
+    const agents=[['codex','Codex'],['deepseek','DeepSeek Harness'],['antigravity','Antigravity']];
+    let selectedAgent='codex',writing=false;
+    const agentChoice=dropdown('本地 Agent',agents,selectedAgent,value=>{selectedAgent=value;});
+    const writeBtn=button('写入配置',async()=>{
+      if(!enabled||writing)return;
+      const target=selectedAgent;
+      writing=true;writeBtn.disabled=true;
+      try{
+        await api('local-agent/write-config',{agent:target});
+        toast(t('配置已写入，请重启 {0}。').replace('{0}',agents.find(([id])=>id===target)[1]));
+      }finally{writing=false;writeBtn.disabled=!enabled;}
+    },{classes:'soft'});
     const cfgWrap=el('div','tool-actions');cfgWrap.append(copyBtn,rotateBtn);
-    const cfgRow=row('连接配置',enabled?t('运行中：')+`http://127.0.0.1:${portVal}/mcp`:'未开启；开启开关后可复制配置。',cfgWrap);
-    cfgRow.classList.toggle('off',!enabled);
+    const cfgRow=row('连接配置','',cfgWrap);
+    const cfgDetail=cfgRow.querySelector('.row-detail');
+    const syncLocalAgentUI=(on,port,info)=>{
+      enabled=on;portVal=port;
+      copyBtn.disabled=!on;rotateBtn.disabled=!on;writeBtn.disabled=!on||writing;
+      cfgRow.classList.toggle('off',!on);
+      if(!on){cfgDetail.textContent=t('未开启；开启开关后可复制配置。');return;}
+      if(info){cfgDetail.textContent=info.error?info.error:(info.running?t('运行中：')+info.url:t('未运行'));return;}
+      cfgDetail.textContent=t('运行中：')+`http://127.0.0.1:${port}/mcp`;
+    };
+    syncLocalAgentUI(enabled,portVal);
     if(enabled){
-      api('local-agent',{}).then(info=>{
-        const d=cfgRow.querySelector('.row-detail');
-        if(d)d.textContent=info.error?info.error:(info.running?t('运行中：')+info.url:t('未运行'));
-      }).catch(()=>{});
+      api('local-agent',{}).then(info=>{if(enabled)syncLocalAgentUI(true,info.port??portVal,info);}).catch(()=>{});
     }
+    const agentSwitch=toggle('localAgentEnabled',enabled,async on=>{
+      await saveSettings({localAgentEnabled:on});
+      const info=on?await api('local-agent',{}).catch(()=>null):null;
+      if(agentSwitch.checked===on)syncLocalAgentUI(on,info?.port??portVal,info);
+    });
+    const savePort=button('保存端口',async()=>{
+      const p=Number(agentPort.value);
+      if(!Number.isInteger(p)||p<1024||p>65535){toast('请填写 1024–65535 之间的端口。');return;}
+      savePort.disabled=true;
+      try{
+        await saveSettings({localAgentPort:p});
+        const info=enabled?await api('local-agent',{}).catch(()=>null):null;
+        syncLocalAgentUI(enabled,p,info);
+      }finally{savePort.disabled=false;}
+    },{classes:'soft'});
+    const portWrap=el('div','tool-actions');portWrap.append(agentPort,savePort);
     section('本地 Agent 接口',
       row('允许本地 Agent 调用 ClaudeWeb','开启后在本机 127.0.0.1 启动 MCP 接口，方便 Codex 等多个本地 Agent 同时连接已打开的独立版 ClaudeWeb，实时查看思考过程；权限统一在 ClaudeWeb 网页中确认。',agentSwitch),
       row('监听端口','仅监听本机 127.0.0.1（1024–65535），方便多个 Agent 使用固定地址连接。',portWrap),
+      row('本地 Agent','选择要写入 MCP 配置的本地应用。',agentChoice),
+      row('写入配置','安装或更新 CMCP 的 MCP 连接，写入后请重启所选应用。',writeBtn),
       cfgRow);
     }
   }else if(page==='tools')toolsColumn(section,row,toggle,open);

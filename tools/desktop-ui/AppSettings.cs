@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -20,6 +21,7 @@ namespace CMCP {
         Dictionary<string,object> extra=new Dictionary<string,object>();
         internal static string PathFor(string state){return Path.Combine(state,"application-preferences.json");}
         internal AppSettings Copy(){return new AppSettings{language=language,theme=theme,terminal=terminal,browser=browser,cloudcliBrowser=cloudcliBrowser,closeCloudcli=closeCloudcli,autoStart=autoStart,closeToTray=closeToTray,closeWeb=closeWeb,closeTerminal=closeTerminal,proxyMode=proxyMode,proxyHost=proxyHost,proxyPort=proxyPort,localAgentEnabled=localAgentEnabled,localAgentPort=localAgentPort,ReadError=ReadError,extra=new Dictionary<string,object>(extra)};}
+        internal void CopyFrom(AppSettings other){language=other.language;theme=other.theme;terminal=other.terminal;browser=other.browser;cloudcliBrowser=other.cloudcliBrowser;closeCloudcli=other.closeCloudcli;autoStart=other.autoStart;closeToTray=other.closeToTray;closeWeb=other.closeWeb;closeTerminal=other.closeTerminal;proxyMode=other.proxyMode;proxyHost=other.proxyHost;proxyPort=other.proxyPort;localAgentEnabled=other.localAgentEnabled;localAgentPort=other.localAgentPort;}
         internal static AppSettings Load(string state,bool defaultStartup=false){
             var result=new AppSettings{autoStart=defaultStartup};string file=PathFor(state);
             try{
@@ -89,6 +91,22 @@ namespace CMCP {
         }
         internal static string CodexSnippet(int port,string token){
             return "[mcp_servers.cmcp_claudeweb]\r\nurl = \"http://127.0.0.1:"+port+"/mcp\"\r\nhttp_headers = { Authorization = \"Bearer "+token+"\" }";
+        }
+        internal static void WriteAgent(string kit,string state,string agent){
+            var start=new ProcessStartInfo(Path.Combine(kit,"runtime","node.exe")){
+                Arguments=String.Join(" ",new[]{Path.Combine(kit,"local-agent-config.mjs"),agent,state}.Select(SshChannel.Quote)),
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=kit,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8
+            };
+            // The helper reads the current token from CMCP state. Command lines and process output contain no token.
+            using(var process=Process.Start(start)){
+                var response=process.StandardOutput.ReadToEndAsync();
+                process.BeginErrorReadLine();
+                if(!process.WaitForExit(8000)){try{process.Kill();}catch{}throw new IOException("无法写入 Agent 配置，请检查文件权限后重试。");}
+                var data=new JavaScriptSerializer().DeserializeObject(response.GetAwaiter().GetResult()) as IDictionary<string,object>;
+                object error;
+                if(data!=null&&data.TryGetValue("error",out error))throw new IOException(Convert.ToString(error));
+                if(process.ExitCode!=0||data==null||!data.ContainsKey("file"))throw new IOException("无法写入 Agent 配置，请检查文件权限后重试。");
+            }
         }
     }
     internal sealed class BrowserChoice {internal string Id,Label,Path;}

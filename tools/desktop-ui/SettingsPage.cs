@@ -32,6 +32,7 @@ namespace CMCP {
         string availableVersion;
         internal string UpdateStatus="检查更新";
         internal string StateDirectory;
+        internal Action<string> WriteAgentConfig;
         readonly UpdateProgressView updateView=new UpdateProgressView();
         UpdateProgress updateProgress;
         internal Action<Control,int,Action> AnimateContent;
@@ -114,7 +115,7 @@ namespace CMCP {
             foreach(var update in refresh)update();
             Apply(colors);LayoutRows();top.Invalidate();
         }
-        void Commit(Action<AppSettings> edit){var next=settings.Copy();edit(next);try{change(next);settings.language=next.language;settings.theme=next.theme;settings.terminal=next.terminal;settings.browser=next.browser;settings.closeWeb=next.closeWeb;settings.cloudcliBrowser=next.cloudcliBrowser;settings.closeCloudcli=next.closeCloudcli;settings.closeTerminal=next.closeTerminal;settings.autoStart=next.autoStart;settings.closeToTray=next.closeToTray;}catch{RefreshControls();SetFeedback("设置未能保存，请检查本机文件和注册表权限。",true);return;}RefreshControls();SetFeedback("设置已保存。",false);}
+        void Commit(Action<AppSettings> edit){var next=settings.Copy();edit(next);try{change(next);settings.CopyFrom(next);}catch{RefreshControls();SetFeedback("设置未能保存，请检查本机文件和注册表权限。",true);return;}RefreshControls();SetFeedback("设置已保存。",false);}
         void Build(){
             refresh.Clear();sections.Clear();
             sheet.Controls.Remove(feedback);sheet.Controls.Remove(updateView);foreach(Control c in sheet.Controls.Cast<Control>().ToArray())c.Dispose();sheet.Controls.Clear();
@@ -237,13 +238,31 @@ namespace CMCP {
             });
             refresh.Add(delegate{copy.Enabled=settings.localAgentEnabled;});
             AddRow(section,()=>L.Text("连接配置"),()=>settings.localAgentEnabled?L.Text("MCP 地址：")+"http://127.0.0.1:"+settings.localAgentPort+"/mcp":L.Text("未开启；开启开关后可复制配置。"),copy);
+            var agents=new[]{new KeyValuePair<string,string>("codex","Codex"),new KeyValuePair<string,string>("deepseek","DeepSeek Harness"),new KeyValuePair<string,string>("antigravity","Antigravity")};
+            var agent=new DropdownField(agents){Value="codex",Font=sheet.Font,Size=new Size(216,36),Colors=colors};
+            agent.Chosen+=key=>{agent.Value=key;agent.Invalidate();};
+            bool writing=false;
+            AddRow(section,"本地 Agent","选择要写入 MCP 配置的本地应用。",agent);
+            var write=Command("写入配置",async delegate{
+                if(writing||!settings.localAgentEnabled||WriteAgentConfig==null)return;
+                string selected=agent.Value,label=agents.First(item=>item.Key==selected).Value;
+                writing=true;RefreshControls();
+                try{
+                    await System.Threading.Tasks.Task.Run(()=>WriteAgentConfig(selected));
+                    if(!IsDisposed)SetFeedback(String.Format(L.Text("配置已写入，请重启 {0}。"),label),false);
+                }catch(System.IO.IOException error){if(!IsDisposed)SetFeedback(error.Message,true);}
+                catch{if(!IsDisposed)SetFeedback("无法写入 Agent 配置，请检查文件权限后重试。",true);}
+                finally{writing=false;if(!IsDisposed)RefreshControls();}
+            });
+            refresh.Add(delegate{agent.AccessibleName=L.Text("本地 Agent");agent.Enabled=!writing;write.Enabled=settings.localAgentEnabled&&!writing&&WriteAgentConfig!=null;});
+            AddRow(section,"写入配置","安装或更新 CMCP 的 MCP 连接，写入后请重启所选应用。",write);
             var rotate=Command("重置令牌",delegate{
                 if(!settings.localAgentEnabled||String.IsNullOrEmpty(StateDirectory))return;
                 try{LocalAgentConfig.RotateToken(StateDirectory);SetFeedback("令牌已重置，请更新本地 Agent 配置。",false);}
                 catch{SetFeedback("设置未能保存，请检查本机文件和注册表权限。",true);}
             });
             refresh.Add(delegate{rotate.Enabled=settings.localAgentEnabled&&!String.IsNullOrEmpty(StateDirectory);});
-            AddRow(section,"访问令牌","重置后旧的 Bearer 令牌会立即失效，需要重新复制配置给本地 Agent。",rotate);
+            AddRow(section,"访问令牌","重置后旧的 Bearer 令牌会立即失效，请重新写入或复制配置。",rotate);
         }
         void BuildAbout(){
             var updates=AddSection("更新");

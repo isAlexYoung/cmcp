@@ -148,14 +148,22 @@ namespace CMCP {
             using(var form=new Form{ClientSize=new Size(760,600)}){
                 int changes=0;AppSettings result=null;
                 var page=new SettingsPage(new AppSettings(),Palette.Create(false),next=>{changes++;result=next;},delegate{});
+                page.StateDirectory=state;
                 form.Controls.Add(page);form.Show();page.ShowConnect();Application.DoEvents();
                 var sheet=page.Viewport.Controls[0];
+                var agentToggle=sheet.Controls.OfType<ToggleSwitch>().Last();
+                var copyButton=sheet.Controls.OfType<ModernButton>().Single(b=>b.Text=="复制 Codex 配置");
+                var rotateButton=sheet.Controls.OfType<ModernButton>().Single(b=>b.Text=="重置令牌");
                 var portBox=sheet.Controls.OfType<EditorInput>().Single(f=>f.Box.AccessibleName=="监听端口");
                 var savePort=sheet.Controls.OfType<ModernButton>().Single(b=>b.Text=="保存端口");
                 portBox.Box.Text="80";savePort.AccessibilityObject.DoDefaultAction();
                 check(changes==0,"invalid local agent port in UI is rejected before saving");
                 portBox.Box.Text="22428";savePort.AccessibilityObject.DoDefaultAction();
                 check(changes==1&&result.localAgentPort==22428,"valid local agent port saves from Settings > Connections");
+                agentToggle.AccessibilityObject.DoDefaultAction();Application.DoEvents();
+                check(changes==2&&result.localAgentEnabled&&agentToggle.Checked&&copyButton.Enabled&&rotateButton.Enabled&&sheet.Controls.OfType<Label>().Any(l=>l.Text.Contains("http://127.0.0.1:22428/mcp")),"enabling local agent toggle updates switch, actions, and URL immediately without reopening Settings");
+                agentToggle.AccessibilityObject.DoDefaultAction();Application.DoEvents();
+                check(changes==3&&!result.localAgentEnabled&&!agentToggle.Checked&&!copyButton.Enabled&&!rotateButton.Enabled&&sheet.Controls.OfType<Label>().Any(l=>l.Text=="未开启；开启开关后可复制配置。"),"disabling local agent toggle updates switch, actions, and status immediately");
             }
         }
         static void ToggleScrollTests(Action<bool,string> check){

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { createManager } from '../manager.mjs';
+import { writeLocalAgentConfig } from '../../app/local-agent-config.mjs';
 
 async function freePort() {
   const s = net.createServer();
@@ -33,6 +34,7 @@ test('Mac/Linux manager toggles local Agent MCP gateway, serves authenticated /h
     terminals: () => [],
     detectShared: async () => true,
     checkUpdate: async () => null,
+    writeAgentConfig: (state,agent)=>writeLocalAgentConfig(state,agent,{home:path.join(dir,'test home'),env:{}}),
   });
   t.after(() => manager.close());
 
@@ -52,6 +54,7 @@ test('Mac/Linux manager toggles local Agent MCP gateway, serves authenticated /h
   const initialState = (await call('state')).value;
   assert.notEqual(initialState.preferences.localAgentEnabled, true);
   assert.equal((await call('local-agent', {})).value.running, false);
+  assert.equal((await call('local-agent/write-config',{agent:'codex'})).status,400);
 
   // Rejects invalid port below 1024.
   assert.equal((await call('settings', { localAgentPort: 80 })).status, 400);
@@ -75,6 +78,11 @@ test('Mac/Linux manager toggles local Agent MCP gateway, serves authenticated /h
   assert.notEqual(token2, token1);
   assert.equal((await fetch(`http://127.0.0.1:${port}/health`, { headers: { authorization: 'Bearer ' + token1 } })).status, 401);
   assert.equal((await fetch(`http://127.0.0.1:${port}/health`, { headers: { authorization: 'Bearer ' + token2 } })).status, 200);
+  const written=await call('local-agent/write-config',{agent:'codex'});
+  assert.equal(written.status,200);
+  assert.equal(written.value.file,path.join(dir,'test home','.codex','config.toml'));
+  assert.ok(fs.readFileSync(written.value.file,'utf8').includes('Bearer '+token2));
+  assert.equal(JSON.stringify(written.value).includes(token2),false);
 
   // Disabling closes the listener.
   const disabled = await call('settings', { localAgentEnabled: false });
