@@ -425,7 +425,7 @@ function settingsColumn(){const column=el('div','settings-column');updateUI=null
       try{await saveSettings({localAgentPort:p});if(page==='connect')root.querySelector('.settings-column')?.replaceWith(settingsColumn());}
       finally{savePort.disabled=false;}
     },{classes:'soft'});
-    const portWrap=el('div','actions');portWrap.append(agentPort,savePort);
+    const portWrap=el('div','tool-actions');portWrap.append(agentPort,savePort);
     const copyBtn=button('复制 Codex 配置',async()=>{
       const info=await api('local-agent',{});
       if(!info.snippet){toast('未开启；开启开关后可复制配置。');return;}
@@ -434,7 +434,7 @@ function settingsColumn(){const column=el('div','settings-column');updateUI=null
     const rotateBtn=button('重置令牌',async()=>{
       await api('local-agent/rotate',{});toast('令牌已重置，请更新本地 Agent 配置');
     },{classes:'soft'});rotateBtn.disabled=!enabled;
-    const cfgWrap=el('div','actions');cfgWrap.append(copyBtn,rotateBtn);
+    const cfgWrap=el('div','tool-actions');cfgWrap.append(copyBtn,rotateBtn);
     const cfgRow=row('连接配置',enabled?t('运行中：')+`http://127.0.0.1:${portVal}/mcp`:'未开启；开启开关后可复制配置。',cfgWrap);
     cfgRow.classList.toggle('off',!enabled);
     if(enabled){
