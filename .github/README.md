@@ -15,7 +15,7 @@
 
 English | [中文](README_ZH.md) | [Changelog](https://github.com/isAlexYoung/cmcp/releases)
 
-**[Download](#download) · [Quick Start](#quick-start) · [Features](#features) · [FAQ](#faq) · [License](#license)**
+**[Download](#download) · [Quick Start](#quick-start) · [Features](#features) · [Agent Collaboration](#agent-collaboration) · [FAQ](#faq) · [License](#license)**
 
 </div>
 
@@ -92,7 +92,28 @@ Notes for Ubuntu:
 - **Close on disconnect**: **Settings → Connections** picks the browser for web pages and the terminal for SSH, each shown with its own app icon. Disconnecting a device can also close its isolated browser window (Edge, Chrome/Chromium or Firefox, including Snap browsers on Ubuntu) and its terminal window. Both are off by default.
 - **Personalization**: light, dark and system themes; English and Simplified Chinese.
 - **Desktop integration**: system tray on Windows and Ubuntu (when AppIndicators is available), menu bar on macOS, verified in-app updates, plus start at login and desktop shortcuts (Windows and macOS; Ubuntu installs an application menu entry).
+- **Agent collaboration (two-way)**: let local Agents (such as Codex, DeepSeek Harness, Antigravity and other MCP clients) chat directly with Claude on your VPS via CMCP's local MCP endpoint with live thinking synced to ClaudeWeb, and let Claude on the VPS directly converse and collaborate with local terminal CLIs such as Codex CLI. See [Agent Collaboration](#agent-collaboration).
 - **Ubuntu administrator requests (optional)**: **Settings → General → Access permissions → Administrator requests** (off by default) lets Claude request local kernel warnings/errors or installation of supported packages (`lm-sensors`, `adb`, `nodejs`, `npm`, `docker.io`), requiring local confirmation and Ubuntu authorization every time.
+
+## Agent Collaboration
+
+Beyond giving cloud Claude access to local files, commands and the desktop, CMCP enables **two-way collaboration between local Agents and Claude on your VPS** without exposing SSH or public ports.
+
+### 1. Local Agents chatting directly with Claude on the VPS
+
+Once CMCP is connected to a standalone ClaudeWeb instance (recommended: ClaudeWeb 2.4.1+), local Agents that support Streamable HTTP MCP—such as **Codex**, **DeepSeek Harness** or **Antigravity**—can talk directly to Claude Code on the VPS (for example: “Use CMCP to connect to Claude on my VPS and work together in the Robot project to build a robot showcase page”).
+
+- **How to enable**: open **Settings → Connections → Local Agent API** and turn on **Allow local Agents to chat with ClaudeWeb** (available on Windows, macOS and Ubuntu; off by default). CMCP starts a loopback-only Streamable HTTP MCP endpoint at `http://127.0.0.1:19428/mcp` (port configurable between `1024` and `65535`) protected by a Bearer token and browser `Origin` rejection, so multiple local Agents can share one stable local address.
+- **One-click config & copy**: pick **Codex**, **DeepSeek Harness** or **Antigravity** in the **Local Agent** dropdown and click **Write config** to install or update the `cmcp_claudeweb` MCP entry automatically (restart the chosen app to load it), or click **Copy Codex config** for manual setup in other Streamable HTTP MCP clients. Use **Rotate token** anytime to immediately revoke the previous token and write or copy the updated config.
+- **Live two-way visibility**: new sessions started by a local Agent appear immediately in the matching ClaudeWeb project sidebar with the orange running indicator without stealing browser focus. Prompts, live thinking and tool calls stream to both the local Agent and any open ClaudeWeb tab viewing the session.
+- **Permissions stay in ClaudeWeb**: local Agents only receive project and conversation controls (`claudeweb_list_devices`, `claudeweb_list_projects`, `claudeweb_chat_send`, `claudeweb_chat_poll`, `claudeweb_chat_history`, `claudeweb_chat_abort`)—no approval or permission-bypass tool is exposed. Every tool/command permission stays in ClaudeWeb for you to review; when approval is needed, polling returns a waiting status directing you to approve in ClaudeWeb.
+
+### 2. Claude on the VPS talking directly to local Codex CLI and other terminal CLIs
+
+In the other direction, Claude on your VPS can use CMCP's local command execution and background task tools to invoke **Codex CLI** and other terminal Agent CLIs installed on your local computer and converse with them directly:
+
+- Delegate local code review, targeted edits, local builds/tests or cross-model verification to your local Codex CLI and feed the results straight back to Claude on the VPS.
+- No need to duplicate local accounts/dependencies on the VPS or open public ports—combining both directions creates a seamless two-way workflow between your local Agents/CLIs and Claude on the VPS.
 
 ## Control local Blender from Claude on a VPS
 

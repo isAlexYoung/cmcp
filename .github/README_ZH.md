@@ -15,7 +15,7 @@
 
 [English](README.md) | 中文 | [更新日志](https://github.com/isAlexYoung/cmcp/releases)
 
-**[下载](#下载) · [快速开始](#快速开始) · [主要功能](#主要功能) · [常见问题](#常见问题) · [许可证](#许可证)**
+**[下载](#下载) · [快速开始](#快速开始) · [主要功能](#主要功能) · [Agent 联动](#agent-联动) · [常见问题](#常见问题) · [许可证](#许可证)**
 
 </div>
 
@@ -92,7 +92,28 @@ Ubuntu 使用说明：
 - **断开后关闭窗口**：在 **设置 → 连接** 里选择打开网页的浏览器和 SSH 使用的终端，下拉框显示各自的应用图标。还可以在断开连接时关闭这台设备的独立浏览器窗口（Edge、Chrome/Chromium 或 Firefox，Ubuntu 上同时支持 Snap 版浏览器）和终端窗口。两项默认关闭。
 - **个性化设置**：支持浅色、深色与跟随系统主题，简体中文与 English。
 - **桌面集成**：支持系统托盘（Windows 与启用 AppIndicators 的 Ubuntu；macOS 上是菜单栏）、经过校验的应用内更新，以及开机自启与桌面快捷方式（Windows 和 macOS；Ubuntu 通过 `.deb` 安装应用菜单入口）。
+- **Agent 联动（双向对话）**：支持本地 Agent（如 Codex、DeepSeek Harness、Antigravity 等）通过 CMCP 本机 MCP 接口与 VPS 上的独立版 ClaudeWeb 直接对话并同步查看思考过程；同时也支持 VPS 上的 Claude 通过 CMCP 直接调用本机 Codex CLI 等终端 Agent CLI 协同工作。详见 [Agent 联动](#agent-联动)。
 - **Ubuntu 管理员操作（可选）**：在 **设置 → 通用 → 访问权限** 中可开启 **管理员操作（逐次授权）**（默认关闭），允许 Claude 申请读取本机内核警告/错误或安装指定软件包（`lm-sensors`、`adb`、`nodejs`、`npm`、`docker.io`），每次均需本机确认并通过 Ubuntu 系统授权。
+
+## Agent 联动
+
+除了让云端 Claude 操作本机文件、命令和桌面外，CMCP 还支持 **本地 Agent 与 VPS 上的 Claude 双向联动**，在无需开放 SSH 或公网端口的前提下让多端 AI 助手协同完成开发与调试任务。
+
+### 1. 本地 Agent 直接与 VPS 上的 Claude 对话
+
+当你通过 CMCP 连接了独立版 ClaudeWeb（建议配合 ClaudeWeb 2.4.1+）后，可以在本机的 **Codex**、**DeepSeek Harness**、**Antigravity** 等支持 Streamable HTTP MCP 的本地 Agent 里直接和 VPS 上的 Claude Code 对话，例如：“通过 CMCP 连接 VPS 上的 Claude，在 Robot 项目里协作开发一个机器人介绍网页”。
+
+- **开启方式**：打开 **设置 → 连接 → 本地 Agent 接口**，开启 **允许本地 Agent 调用 ClaudeWeb**（Windows、macOS、Ubuntu 三端同步支持，默认关闭）。CMCP 会在本机启动 `http://127.0.0.1:19428/mcp`（端口可在 `1024–65535` 之间调整，仅绑定本机回环地址，采用 Bearer Token 认证并拦截浏览器跨域 Origin），方便本机多个 Agent 共用同一固定地址接入。
+- **一键写入与复制配置**：在 **本地 Agent** 下拉框中选择 **Codex**、**DeepSeek Harness** 或 **Antigravity**，点击 **写入配置** 即可自动安装或更新 `cmcp_claudeweb` MCP 连接（写入后重启所选应用即可生效）；也可点击 **复制 Codex 配置** 手动粘贴给其他支持 Streamable HTTP MCP 的客户端。随时可通过 **重置令牌** 立即吊销旧令牌并重新写入或复制配置。
+- **双端实时同步**：本地 Agent 发起的新会话会立刻出现在 ClaudeWeb 对应项目的侧栏中，并在模型运行期间显示橙色运行状态小点，不抢占当前浏览器页面焦点；你既能在本地 Agent 中看到流式思考与工具调用进度，也能在打开的 ClaudeWeb 网页里同步观看全过程。
+- **权限边界清晰**：本地 Agent 仅拥有项目查询与对话控制工具（`claudeweb_list_devices`、`claudeweb_list_projects`、`claudeweb_chat_send`、`claudeweb_chat_poll`、`claudeweb_chat_history`、`claudeweb_chat_abort`），不暴露任何跳过或代批权限的接口。所有操作权限统一保留在 ClaudeWeb 页面内由你亲自审核确认；触发权限确认时，本地 Agent 会收到等待提示并引导你到 ClaudeWeb 处理。
+
+### 2. VPS 上的 Claude 直接与本机 Codex CLI 等终端 CLI 对话
+
+反过来，VPS 上的 Claude 也可以直接通过 CMCP 的本机命令执行与后台任务工具，调用你本地电脑上已安装的 **Codex CLI**（如 `codex exec` / 交互式任务）或其他终端 Agent CLI，与本地 CLI 进行直接对话与分工协作：
+
+- 让云端 Claude 把本地仓库的代码审查、局部重构、本机环境编译或跨模型交叉验证交给本机 Codex CLI 执行，并实时读取返回结果继续推进。
+- 无需在 VPS 上重复配置本机账号、本地依赖或暴露本机端口，两条链路结合即可形成「本机 Agent ↔ VPS 上的 Claude ↔ 本机 Codex CLI 等终端 CLI」的双向协作闭环。
 
 ## 用 VPS 上的 Claude 控制本机 Blender
 
