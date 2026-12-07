@@ -17,6 +17,13 @@ def remove_managed_aliases(servers, private, entry, policy):
         expected = str(private.parent / alias / "connector.py")
         if isinstance(args, list) and args[:5] == ["-u", expected, "serve", "--name", alias]:
             del servers[alias]
+    legacy = policy.get("legacyName")
+    if isinstance(legacy, str) and len(legacy) == 24 and legacy.startswith("cmcp-pc-") and all(c in "0123456789abcdef" for c in legacy[8:]):
+        previous = servers.get(legacy)
+        args = previous.get("args", []) if isinstance(previous, dict) else []
+        expected = str(private.parent / legacy / "connector.py")
+        if isinstance(args, list) and args[:5] == ["-u", expected, "serve", "--name", legacy]:
+            del servers[legacy]
     existing = servers.get(policy["name"])
     if existing is not None and existing != entry:
         args = existing.get("args", []) if isinstance(existing, dict) else []

@@ -1,3 +1,4 @@
+import {createHash,randomBytes} from 'node:crypto';
 import {agentFor, startLink} from './link-client.mjs';
 import {requiresSharedSession} from './desktop-auth.mjs';
 import {createSharedSessionGateway} from './shared-session-gateway.mjs';
@@ -6,7 +7,7 @@ import {supportsDirectBrowser,createDirectBrowser} from './direct-browser.mjs';
 import {connectionDetail} from './connection-transport.mjs';
 import {discoverCloudcli,createLaunchPage,cloudcliDevice,cloudcliName,SELF_HOSTED,WEBDESKTOP,CLAUDEWEB} from './cloudcli.mjs';
 import {requestBuffered} from './desktop-auth.mjs';
-import {startClaudewebMcp} from './claudeweb-mcp.mjs';
+import {startClaudewebMcp,startPairedClaudewebMcp} from './claudeweb-mcp.mjs';
 import {startSshMcp} from './ssh-mcp.mjs';
 
 // Fixed texts, so the Windows card may show them as they are (Manager.cs PreparationDetail).
@@ -19,8 +20,8 @@ export const CLAUDEWEB_LOCKED='ClaudeWeb 独立版：密码错误次数过多，
 
 // Standalone ClaudeWeb: the saved password becomes a one-time code (POST /api/auth/cmcp/code, under
 // ClaudeWeb's own per-IP lockout). Returns the code, or the fixed text that says why there is none.
-export async function claudewebCode({url,agent,password,signal}){
-  const r=await requestBuffered(new URL('/api/auth/cmcp/code',url),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password}),agent,signal,timeout:15000,limit:16384});
+export async function claudewebCode({url,agent,password,signal,pairing}){
+  const r=await requestBuffered(new URL('/api/auth/cmcp/code',url),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password,pairing}),agent,signal,timeout:15000,limit:16384});
   let v;try{v=JSON.parse(r.body);}catch{}
   if(r.status===200&&typeof v?.code==='string'&&/^[A-Za-z0-9_-]{20,200}$/.test(v.code))return {code:v.code};
   return {issue:v?.error?.code==='AUTH_LOCKED'?CLAUDEWEB_LOCKED:CLAUDEWEB_PASSWORD};
@@ -29,8 +30,10 @@ export async function claudewebCode({url,agent,password,signal}){
 // The production target factory is also exercised against independent local
 // HTTP/WebSocket desktops. Each target owns its agent, gateway and setup lease.
 export function managedTargetFactory({proxyFor, machine, version, forward, catalog, askPassword, notify, log, deviceName, recoveryOptions, healthOptions,
-  openTunnel, sshOptions, stopStandaloneSsh, startSshBridge=startSshMcp, startWebBridge=startClaudewebMcp,
+  openTunnel, sshOptions, stopStandaloneSsh, startSshBridge=startSshMcp, startWebBridge=startClaudewebMcp, startPairedBridge=startPairedClaudewebMcp,
   passwordFor, session = false, onReplaced, onCloudcliKind = () => {}, selfHostedProbeMs = 15000, install = (t, auth, agent, signal, preparation) => new Cloud(t.url, auth, agent, signal,preparation).install()}) {
+  // Keep the pairing proof across connection restarts in the current app process.
+  const pairSecrets=new Map();
   return async (t, {signal, current, status}) => {
     const record = {name:t.name, url:t.url, installed:null, installing:false, retryAt:0, auth:null,connected:false,connectionEpoch:0};
     const preparationCache={};
@@ -38,13 +41,13 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
     const sshController=new AbortController();
     let sshState, webState, sshTask, pageDown, tunnelFailed=false;
     const confirmStandaloneOverSsh=async()=>{
-      if (t.knownStandalone) return true;
       if (policy?.primary!=='url' || !openTunnel || !device) return false;
       let probeTunnel, agent;
       try {
         probeTunnel=await openTunnel({tunnel:{id:device,app:'cloudcli'}},signal);
         agent=agentFor(probeTunnel.cloudcli,'');
-        return (await discoverCloudcli(probeTunnel.cloudcli,agent,signal)).kind===CLAUDEWEB;
+        const discovered=await discoverCloudcli(probeTunnel.cloudcli,agent,signal);
+        return discovered.kind===CLAUDEWEB?discovered:null;
       } catch { return false; }
       finally { agent?.destroy(); await probeTunnel?.close(); }
     };
@@ -89,9 +92,12 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
       stopping = (async () => {
         await record.link?.stop();
         await record.gateway?.close();
+        await record.pairSetup;
+        await record.pairTunnel?.close();
         await record.tunnel?.close();
         await sshTask;
         record.backupAgent?.destroy();
+        record.pairAgent?.destroy();
         record.agent?.destroy();
         record.cloudcliAgent?.destroy();
       })();
@@ -102,7 +108,6 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
       signal.throwIfAborted();
       if (policy && t.sshAvailable) await stopStandaloneSsh?.(device);
       signal.throwIfAborted();
-      if (policy?.dual && t.knownStandalone) startSsh();
       if(t.tunnel){
         if(!openTunnel)throw Error('SSH tunnel is unavailable');
         try {
@@ -116,11 +121,12 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
         record.url=t.url;
       }
       publish(t.name, 'connecting', '正在检查登录协议（不会提交密码）');
-      let proxy='', directUnavailable=false;
+      let proxy='', fallbackDiscovery;
       try { if (!record.tunnel) proxy=await proxyFor(t.url, signal); }
       catch(error) {
-        if (!policy?.dual || signal.aborted || !await confirmStandaloneOverSsh()) throw error;
-        directUnavailable=true;
+        if (!policy?.dual || signal.aborted) throw error;
+        fallbackDiscovery=await confirmStandaloneOverSsh();
+        if(!fallbackDiscovery)throw error;
       }
       signal.throwIfAborted();
       record.agent = agentFor(t.url, proxy);
@@ -129,9 +135,63 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
         // No WebDesktop sign-in and no web MCP: the page opens through a local entrance and the
         // device's SSH background channel carries the local tools. A self-hosted CloudCLI keeps its
         // own login; standalone ClaudeWeb is signed in with a one-time code when auto login is on.
-        const openPage=async(kind,webMcp=false)=>{
+        const openPairedPage=async()=>{
+          const routes=[];
+          const pairingSignal=AbortSignal.any([signal,sshController.signal]);
+          const addSshRoute=async()=>{
+            record.pairTunnel=await openTunnel({tunnel:{id:device,app:'cloudcli'}},pairingSignal);
+            record.pairAgent=agentFor(record.pairTunnel.cloudcli,'');
+            routes.push({route:'ssh',url:record.pairTunnel.cloudcli,agent:record.pairAgent});
+          };
+          if(fallbackDiscovery) await addSshRoute();
+          else routes.push({route:t.tunnel&&!tunnelFailed?'ssh':'web',url:t.url,agent:record.agent});
+          pairingSignal.throwIfAborted();
+          const primary=routes[0];
+          const id=createHash('sha256').update(machine+'\0'+(device||t.name)).digest('hex').slice(0,16);
+          if(!pairSecrets.has(id))pairSecrets.set(id,randomBytes(32).toString('hex'));
+          const passwordName=primary.route==='web'&&t.tunnel?cloudcliName(device):t.name;
+          const useSavedPassword=primary.route==='web'&&t.tunnel&&tunnelFailed?t.fallbackAutoLogin:t.autoLogin;
+          const getPassword=useSavedPassword===true?()=>passwordFor(passwordName,signal):undefined;
+          record.link=startPairedBridge({routes,secret:pairSecrets.get(id),id,policy,catalog,forward,signal,device:device||'',
+            passwordFor:getPassword,status:(state,message)=>{
+              if (!current()) return;
+              if (state==='connected' && routes.length>1) status.set(t.name,state,message);
+              else publish(t.name,state,message);
+            }});
+          record.deviceId=device||'';
+          record.claudewebSession=()=>record.link.session();
+          record.selfHosted=true;
+          record.claudeweb=true;
+          record.url=primary.url;
+          const signIn=getPassword?async()=>{
+            const password=await getPassword();
+            if(typeof password!=='string'||!password)return null;
+            return (await claudewebCode({url:primary.url,agent:primary.agent,password,signal,pairing:record.link.publicPairing})).code||null;
+          }:undefined;
+          record.gateway=await createLaunchPage({url:primary.url,signIn,launchClaim:record.link.launchClaim});
+          if(!current()){await record.gateway.close();throw Error('Target stopped');}
+          if(policy?.dual && !fallbackDiscovery && !tunnelFailed) {
+            record.pairSetup=(async()=>{
+              if(primary.route==='web' && openTunnel) {
+                await addSshRoute();
+              } else if(primary.route==='ssh' && t.fallbackUrl) {
+                const backupProxy=await proxyFor(t.fallbackUrl,pairingSignal);
+                pairingSignal.throwIfAborted();
+                record.backupAgent=agentFor(t.fallbackUrl,backupProxy);
+                routes.push({route:'web',url:t.fallbackUrl,agent:record.backupAgent});
+              }
+            })().catch(()=>{});
+          }
+          return record;
+        };
+        const openPage=async(kind,webMcp=false,deviceMcp=false)=>{
+          if(deviceMcp) {
+            if(device)try{onCloudcliKind(device,kind,true);}catch{}
+            return openPairedPage();
+          }
+          const directUnavailable=Boolean(fallbackDiscovery);
           const claudeweb=kind===CLAUDEWEB,ready=claudeweb?CLAUDEWEB_READY:SELF_HOSTED_READY,down=claudeweb?CLAUDEWEB_DOWN:SELF_HOSTED_DOWN;
-          if(device)try{onCloudcliKind(device,kind);}catch{}
+          if(device)try{onCloudcliKind(device,kind,false);}catch{}
           let issue=null,bridgeState=null,probing=false;
           pageDown=directUnavailable;
           const reportChannels=policy&&(policy.primary==='ssh'||webMcp||policy.dual&&claudeweb);
@@ -188,15 +248,18 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
           signal.addEventListener('abort',()=>clearInterval(probe),{once:true});
           return record;
         };
-        if (directUnavailable) return await openPage(CLAUDEWEB,true);
+        if (fallbackDiscovery) return await openPage(CLAUDEWEB,fallbackDiscovery.webMcp===true,fallbackDiscovery.deviceMcp===true);
         let discovered;
         try{discovered=await discoverCloudcli(t.url,record.agent,signal);}
         catch(error){
-          if(policy?.dual&&!signal.aborted&&!error.selfHosted&&await confirmStandaloneOverSsh())return await openPage(CLAUDEWEB,true);
+          if(policy?.dual&&!signal.aborted&&!error.selfHosted) {
+            fallbackDiscovery=await confirmStandaloneOverSsh();
+            if(fallbackDiscovery)return await openPage(CLAUDEWEB,fallbackDiscovery.webMcp===true,fallbackDiscovery.deviceMcp===true);
+          }
           if(!error.selfHosted||tunnelFailed)throw error;
           return await openPage(SELF_HOSTED);
         }
-        if(discovered.kind===CLAUDEWEB)return await openPage(CLAUDEWEB,discovered.webMcp===true);
+        if(discovered.kind===CLAUDEWEB)return await openPage(CLAUDEWEB,discovered.webMcp===true,discovered.deviceMcp===true);
         if(tunnelFailed)throw Error('SSH tunnel is unavailable');
         {const device=cloudcliDevice(t.name);if(device)try{onCloudcliKind(device,WEBDESKTOP);}catch{}}
         record.cloudcliAgent=record.agent;record.url=record.tunnel?.web||discovered.desktopOrigin;

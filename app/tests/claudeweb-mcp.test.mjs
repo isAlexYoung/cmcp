@@ -3,31 +3,44 @@ import test from 'node:test';
 import http from 'node:http';
 import os from 'node:os';
 import {once} from 'node:events';
+import {createHash} from 'node:crypto';
 import {WebSocketServer} from 'ws';
-import {startClaudewebMcp} from '../claudeweb-mcp.mjs';
+import {startClaudewebMcp,startPairedClaudewebMcp} from '../claudeweb-mcp.mjs';
 import {discoverCloudcli} from '../cloudcli.mjs';
 import {managedTargetFactory} from '../managed-target.mjs';
 import {configureClaudewebTargets} from '../connection-policy.mjs';
 
-const until=async(predicate)=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,10));}assert.fail('Bridge did not settle');};
-async function fixture(t,{refuse=false}={}){
-  const calls=[],sockets=new Set();let bootstrap=null,hello=null;
+const until=async(predicate, attempts=200)=>{for(let i=0;i<attempts;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,10));}assert.fail('Bridge did not settle');};
+async function fixture(t,{refuse=false,pairing=null}={}){
+  const calls=[],sockets=new Set(),bootstraps=[];let bootstrap=null,hello=null;
   const server=http.createServer(async(req,res)=>{
     let raw='';for await(const part of req)raw+=part;
     calls.push({path:req.url,body:raw,authorization:req.headers.authorization});
     res.setHeader('content-type','application/json');
     if(refuse&&req.url==='/api/auth/cmcp/code'){res.statusCode=401;return res.end(JSON.stringify({error:{code:'AUTH_INVALID_PASSWORD'}}));}
-    const values={'/api/auth/cmcp':{protocol:'claudeweb-cmcp',version:1,capabilities:{webMcp:1}},'/api/auth/cmcp/code':{code:'one-use-code'},'/api/auth/cmcp/redeem':{token:'private-session'},'/api/auth/cmcp/session-code':{code:'browser-code'},'/api/auth/logout':{success:true}};
+    if(pairing&&req.url==='/api/auth/cmcp/paired-status'){
+      assert.equal(req.headers.authorization,'CMCP '+pairing.secret);
+      return res.end(JSON.stringify({paired:true,allowed:pairing.allowed,label:pairing.label}));
+    }
+    const values={'/api/auth/cmcp':{protocol:'claudeweb-cmcp',version:1,capabilities:{webMcp:1,...(pairing?{deviceMcp:1}:{})}},'/api/auth/cmcp/code':{code:'one-use-code'},'/api/auth/cmcp/redeem':{token:'private-session'},'/api/auth/cmcp/session-code':{code:'browser-code'},'/api/auth/logout':{success:true}};
     res.end(JSON.stringify(values[req.url]||{}));
   });
   const wss=new WebSocketServer({server});
   wss.on('connection',(socket,request)=>{
-    sockets.add(socket);assert.equal(request.url,'/cmcp-ws');assert.equal(request.headers.authorization,'Bearer private-session');
+    sockets.add(socket);
+    if(pairing){
+      assert.equal(pairing.allowed,true);
+      assert.match(request.url,/^\/cmcp-ws\?paired=1&route=(web|ssh)$/);
+      assert.equal(request.headers.authorization,'CMCP '+pairing.secret);
+    }else{
+      assert.equal(request.url,'/cmcp-ws');
+      assert.equal(request.headers.authorization,'Bearer private-session');
+    }
     const frame=message=>socket.send(Buffer.from('CPCMCP1:'+Buffer.from(JSON.stringify(message)).toString('base64')+'\n'),{binary:true});
     let pending='';
     socket.on('message',raw=>{
       const message=JSON.parse(raw);
-      if(message.t==='bootstrap'){bootstrap=message.data;frame({t:'ready'});return;}
+      if(message.t==='bootstrap'){bootstrap=message.data;bootstraps.push(message.data);frame({t:'ready'});return;}
       if(message.t==='kill'){socket.close();return;}
       const packet=JSON.parse(message.d.trim().slice('CPCMCP1:'.length));
       if(packet.t==='ping'){frame({t:'pong',nonce:packet.nonce});return;}
@@ -38,7 +51,7 @@ async function fixture(t,{refuse=false}={}){
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{for(const socket of sockets)socket.terminate();wss.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});
-  return {url:'http://127.0.0.1:'+server.address().port,calls,get bootstrap(){return bootstrap;},get hello(){return hello;}};
+  return {url:'http://127.0.0.1:'+server.address().port,calls,bootstraps,sockets,get bootstrap(){return bootstrap;},get hello(){return hello;}};
 }
 const catalog={list:()=>({tools:[],instructions:'PC tools'}),revision:()=>1,on:()=>()=>{}};
 
@@ -117,4 +130,56 @@ test('ClaudeWeb reports a lost SSH web tunnel while its independent MCP channel 
   toolStatus('recovering');
   assert.equal(current().state,'recovering');
   assert.equal(current().message,'SSH MCP：正在恢复');
+});
+
+
+test('paired connections share one device identity across web and SSH and only start relays once authorized',async t=>{
+  const id='a'.repeat(16),secret='b'.repeat(64),pairing={secret,allowed:false,label:'windows-web-家用'};
+  const cloud=await fixture(t,{pairing}),controller=new AbortController(),states=[];
+  const bridge=startPairedClaudewebMcp({id,secret,catalog,forward:async()=>({}),
+    routes:[{route:'web',url:cloud.url},{route:'ssh',url:cloud.url}],signal:controller.signal,
+    status:(state,message)=>states.push([state,message])});
+  t.after(()=>bridge.stop());
+  assert.equal((await discoverCloudcli(cloud.url)).deviceMcp,true);
+  await until(()=>states.some(([,message])=>message.includes('授权 MCP')));
+  assert.equal(cloud.bootstraps.length,0);
+  assert.ok(bridge.launchClaim.endsWith(createHash('sha256').update(secret).digest('hex')));
+  assert.ok(!bridge.launchClaim.includes(secret));
+  pairing.allowed=true;
+  await until(()=>cloud.bootstraps.length===2&&states.some(([state])=>state==='connected'),700);
+  assert.deepEqual(cloud.bootstraps.map(value=>value.name).sort(),['cmcp-ssh-'+id,'cmcp-web-'+id]);
+  assert.ok(cloud.bootstraps.every(value=>value.connector.includes('cmcp-pc-'+id)));
+  pairing.allowed=false;
+  await until(()=>cloud.sockets.size===0,700);
+  assert.ok(states.some(([,message])=>message.includes('windows-web-家用')));
+});
+
+test('a capable standalone server negotiates the paired transport over the forwarded port and skips legacy SSH',async t=>{
+  const cloud=await fixture(t,{pairing:{secret:'b'.repeat(64),allowed:false}});
+  const received=[];
+  const factory=managedTargetFactory({
+    machine:'pair-fixture',catalog,proxyFor:async()=>'',openTunnel:async()=>({cloudcli:cloud.url,getIssue:()=>null,close:async()=>{}}),
+    passwordFor:async()=>{assert.fail('manual login never reads a saved password');},
+    sshOptions:()=>({}),
+    startSshBridge:()=>{assert.fail('paired standalone must not start an untracked SSH worker');},
+    startPairedBridge:options=>{
+      received.push(options);
+      return {stop:async()=>{},session:()=>null,launchClaim:'windows.ssh.'+'a'.repeat(16)+'.'+'b'.repeat(64)};
+    },
+  });
+  const [target]=configureClaudewebTargets(os.tmpdir(),[{
+    name:'tunnel:cloudcli:device',authMode:'cloudcli',tunnel:{id:'device',app:'cloudcli'},
+  }],()=>({}));
+  const controller=new AbortController();
+  const record=await factory(target,{signal:controller.signal,current:()=>true,status:{set(){}}});
+  t.after(()=>record.stop());
+  assert.equal(received.length,1);
+  assert.equal(received[0].routes[0].route,'ssh');
+  assert.equal(received[0].routes[0].url,cloud.url);
+  const launcher=new URL(record.gateway.launchUrl);
+  const page=await fetch(launcher.origin+'/__mcp/open');
+  assert.equal(page.headers.get('referrer-policy'),'origin');
+  const opened=await fetch(launcher.origin+'/__mcp/direct',{method:'POST',headers:{origin:launcher.origin,
+    'content-type':'application/json'},body:JSON.stringify({token:launcher.hash.slice(1)})});
+  assert.equal((await opened.json()).url,cloud.url+'/#cmcp-pair=windows.ssh.'+'a'.repeat(16)+'.'+'b'.repeat(64));
 });

@@ -15,7 +15,7 @@ export async function discoverCloudcli(url,agent,signal){
   const origin=cloudcliOrigin(url),r=await requestBuffered(new URL('/api/auth/cmcp',origin),{agent,signal,timeout:10000,limit:16384});
   let data;try{data=JSON.parse(r.body);}catch{}
   // Standalone ClaudeWeb (isAlexYoung/ClaudeWeb): its own password sign-in, tools over SSH.
-  if(r.status===200&&data?.protocol==='claudeweb-cmcp'&&data.version===1)return {origin,kind:CLAUDEWEB,...(data.capabilities?.webMcp===1?{webMcp:true}:{})};
+  if(r.status===200&&data?.protocol==='claudeweb-cmcp'&&data.version===1)return {origin,kind:CLAUDEWEB,...(data.capabilities?.webMcp===1?{webMcp:true}:{}),...(data.capabilities?.deviceMcp===1?{deviceMcp:true}:{})};
   // A CloudCLI installed without WebDesktop answers with its own page or an auth error, never a cmcp- protocol.
   // Its tools then go through the device's SSH channel instead (selfHosted).
   const selfHosted=[200,401,403,404].includes(r.status)&&!(typeof data?.protocol==='string'&&data.protocol.startsWith('cmcp-'));
@@ -42,18 +42,25 @@ export const SELF_HOSTED='self-hosted',WEBDESKTOP='webdesktop',CLAUDEWEB='claude
 const KINDS=[SELF_HOSTED,WEBDESKTOP,CLAUDEWEB];
 // Kinds whose local tools go through the device's SSH background channel.
 export const usesSshTools=kind=>kind===SELF_HOSTED||kind===CLAUDEWEB;
-export function readCloudcliKinds(directory){
+function readCloudcliState(directory){
   const file=path.join(directory,'cloudcli-kinds.json');
   try{const meta=fs.lstatSync(file);if(!meta.isFile()||meta.isSymbolicLink()||meta.size>256*1024)return {};const value=JSON.parse(fs.readFileSync(file,'utf8').replace(/^﻿/,''));
     if(value?.schema!==1||!value.kinds||typeof value.kinds!=='object'||Array.isArray(value.kinds))return {};
-    return Object.fromEntries(Object.entries(value.kinds).filter(([id,kind])=>id.length<=480&&KINDS.includes(kind)));
+    return {kinds:Object.fromEntries(Object.entries(value.kinds).filter(([id,kind])=>id.length<=480&&KINDS.includes(kind))),
+      paired:Object.fromEntries(Object.entries(value.paired||{}).filter(([id,enabled])=>value.kinds[id]===CLAUDEWEB&&enabled===true))};
   }catch{return {};}
 }
-export function recordCloudcliKind(directory,id,kind){
+export const readCloudcliKinds=directory=>readCloudcliState(directory).kinds||{};
+export const usesPairedClaudewebMcp=(directory,id)=>readCloudcliState(directory).paired?.[id]===true;
+export function recordCloudcliKind(directory,id,kind,deviceMcp){
   if(typeof id!=='string'||!id||id.length>480||/[\x00-\x1f]/.test(id)||!KINDS.includes(kind))throw Error('Invalid ClaudeWeb kind');
-  const kinds=readCloudcliKinds(directory);if(kinds[id]===kind)return false;
+  const {kinds={},paired={}}=readCloudcliState(directory);
+  const pairedMcp=kind===CLAUDEWEB&&(deviceMcp??(paired[id]===true));
+  if(kinds[id]===kind&&Boolean(paired[id])===pairedMcp)return false;
+  if(pairedMcp)paired[id]=true;
+  else delete paired[id];
   const file=path.join(directory,'cloudcli-kinds.json'),temporary=file+'.'+randomBytes(8).toString('hex')+'.tmp';
-  try{fs.writeFileSync(temporary,JSON.stringify({schema:1,kinds:{...kinds,[id]:kind}}),{flag:'wx',mode:0o600});
+  try{fs.writeFileSync(temporary,JSON.stringify({schema:1,kinds:{...kinds,[id]:kind},paired}),{flag:'wx',mode:0o600});
     // A window reading the file can briefly hold it on Windows; the next probe writes it again.
     try{fs.renameSync(temporary,file);}catch(error){if(!['EPERM','EACCES','EBUSY'].includes(error.code))throw error;return false;}
   }finally{try{fs.unlinkSync(temporary);}catch{}}
@@ -66,7 +73,7 @@ export const cloudcliDevice=name=>/^(?:tunnel:)?cloudcli:(.+)$/.exec(name)?.[1]|
 // to the page; the sign-in is the page's own. For standalone ClaudeWeb `signIn` may return a one-time
 // code (never the password), which goes into the address as #cmcp=<code>; without one the page asks
 // for the password. Same /__mcp/open shape as the WebDesktop entrance, so every opener works.
-export async function createLaunchPage({url,signIn}){
+export async function createLaunchPage({url,signIn,launchClaim}){
   const remote=new URL(url);if(!['https:','http:'].includes(remote.protocol)||remote.protocol==='http:'&&remote.hostname!=='127.0.0.1'||remote.username||remote.password)throw Error('Invalid ClaudeWeb address');
   const token=randomBytes(32).toString('base64url');let origin;
   const reply=(res,status,body)=>{const bytes=Buffer.from(JSON.stringify(body));res.writeHead(status,{'content-type':'application/json','content-length':bytes.length,'cache-control':'no-store','x-content-type-options':'nosniff'});res.end(bytes);};
@@ -74,8 +81,8 @@ export async function createLaunchPage({url,signIn}){
     try{
       if(req.headers.host!==new URL(origin).host)return reply(res,421,{error:'Invalid host'});
       if(req.method==='GET'&&req.url==='/__mcp/open'){
-        const body=Buffer.from(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>正在打开 ClaudeWeb</title><p id="message">正在打开 ClaudeWeb…</p><script>(async()=>{const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);try{const r=await fetch('/__mcp/direct',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store'});const v=await r.json();if(!r.ok)throw Error(v.error);location.replace(v.url);}catch(e){document.querySelector('#message').textContent=e.message||'ClaudeWeb 暂时无法打开';}})();</script>`);
-        res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-length':body.length,'cache-control':'no-store','referrer-policy':'no-referrer',
+        const body=Buffer.from(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="${launchClaim?'origin':'no-referrer'}"><title>正在打开 ClaudeWeb</title><p id="message">正在打开 ClaudeWeb…</p><script>(async()=>{const token=location.hash.slice(1);history.replaceState(null,'',location.pathname);try{const r=await fetch('/__mcp/direct',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store'});const v=await r.json();if(!r.ok)throw Error(v.error);location.replace(v.url);}catch(e){document.querySelector('#message').textContent=e.message||'ClaudeWeb 暂时无法打开';}})();</script>`);
+        res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-length':body.length,'cache-control':'no-store','referrer-policy':launchClaim?'origin':'no-referrer',
           'content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",'x-content-type-options':'nosniff'});return res.end(body);
       }
       if(req.method!=='POST'||req.url!=='/__mcp/direct')return reply(res,404,{error:'Not found'});
@@ -84,7 +91,9 @@ export async function createLaunchPage({url,signIn}){
       const given=Buffer.from(String(JSON.parse(Buffer.concat(chunks)).token||'')),expected=Buffer.from(token);
       if(given.length!==expected.length||!timingSafeEqual(given,expected))return reply(res,403,{error:'Browser entry required'});
       let code=null;if(signIn)try{code=await signIn();}catch{}
-      reply(res,200,{url:typeof code==='string'&&/^[A-Za-z0-9_-]{20,200}$/.test(code)?remote.origin+'/#cmcp='+code:remote.href});
+      const validCode=typeof code==='string'&&/^[A-Za-z0-9_-]{20,200}$/.test(code);
+      const fragment=launchClaim?'cmcp-pair='+launchClaim+(validCode?'.'+code:''):validCode?'cmcp='+code:'';
+      reply(res,200,{url:fragment?remote.origin+'/#'+fragment:remote.href});
     }catch{if(!res.headersSent&&!res.destroyed)reply(res,400,{error:'ClaudeWeb 暂时无法打开'});}
   });
   server.requestTimeout=15000;server.headersTimeout=10000;server.on('clientError',(_e,s)=>s.destroy());

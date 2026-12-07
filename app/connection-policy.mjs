@@ -38,7 +38,7 @@ export function configureClaudewebTargets(directory, targets, readLogin) {
     const policy = connectorPolicy(directory, id, primary, dual);
     const sshRevision=login&&(dual||primary==='ssh')?hash(JSON.stringify(login)):null;
     return { ...target, policy, knownStandalone: kinds[id] === CLAUDEWEB,
-      sshAvailable: Boolean(login), fallbackUrl: dual ? url.url : null,
+      sshAvailable: Boolean(login), fallbackUrl: dual ? url.url : null, fallbackAutoLogin: dual && url.autoLogin === true,
       stamp: JSON.stringify([target.stamp, policy, dual ? url.stamp : null, sshRevision]) };
   });
 }

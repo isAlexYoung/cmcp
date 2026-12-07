@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
+import {usesPairedClaudewebMcp} from './cloudcli.mjs';
 import {startSshMcp,sshArguments,validRunAs} from './ssh-mcp.mjs';
 import {createSshDispatcher} from './ssh-local-tools.mjs';
 import {readTargetControls} from './target-connections.mjs';
@@ -66,6 +67,7 @@ export function queryWorker(paths,action='status') {
 }
 
 export async function runWorker({directory,id,owner,ssh='ssh',createDispatcher=createSshDispatcher,connect=startSshMcp}) {
+  if(usesPairedClaudewebMcp(directory,id))throw Error('请从 ClaudeWeb 的账户设置管理这台设备的 MCP 授权');
   const login=readSshLogin(directory,id),revision=profileRevision(login),paths=workerPaths(directory,id);
   if(!Number.isInteger(owner)||owner<=0||!alive(owner))throw Error('CMCP 主界面已退出');
   const controller=new AbortController();let dispatcher,watch,task;
@@ -124,6 +126,7 @@ export async function runWorker({directory,id,owner,ssh='ssh',createDispatcher=c
 export async function ensureSshWorker({directory,id,owner,ssh='ssh',timeout=180000,launch=spawn,env=process.env,progress=message=>process.stdout.write(message+'\n')}) {
   // An interactive terminal may coexist with ClaudeWeb, but its preflight must
   // not start a competing MCP relay while the device connection owns routing.
+  if(usesPairedClaudewebMcp(directory,id))throw Error('请从 ClaudeWeb 的账户设置管理这台设备的 MCP 授权');
   const controls=readTargetControls(path.join(directory,'target-controls.json'));
   if (controls.get('cloudcli:'+id)?.enabled || controls.get('tunnel:cloudcli:'+id)?.enabled) {
     throw Error('ClaudeWeb 已管理这台设备的本机工具，终端不会另开 MCP 通道');

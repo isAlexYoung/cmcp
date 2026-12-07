@@ -291,7 +291,7 @@ function startLinks() {
       forward, catalog: registry, askPassword, notify, log, session:sessionMode, onReplaced:sessionMode ? () => stop(4) : undefined,
       sshOptions:id=>({login:readSshLogin(stateDir,id),env:{...process.env,CMCP_STATE_DIR:stateDir,CMCP_SSH_ASKPASS:id,SSH_ASKPASS:path.resolve(here,'../CMCP.exe'),SSH_ASKPASS_REQUIRE:'force',DISPLAY:'cmcp'}}),
       stopStandaloneSsh:id=>stopStandaloneSsh(stateDir,id),
-      onCloudcliKind:(id,kind) => recordCloudcliKind(stateDir,id,kind),
+      onCloudcliKind:(id,kind,deviceMcp) => recordCloudcliKind(stateDir,id,kind,deviceMcp),
       passwordFor:async (name,signal) => {
         const r = await powershell('get-password.ps1', ['-Name', name], {capture:true, timeoutMs:45000,signal});
         if (r.code !== 0 || !r.out.trim()) throw new Error('Cannot read saved password');
