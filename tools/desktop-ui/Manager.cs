@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("CMCP")]
 [assembly: System.Reflection.AssemblyProduct("CMCP")]
-[assembly: System.Reflection.AssemblyVersion("4.25.5.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.25.5.0")]
+[assembly: System.Reflection.AssemblyVersion("4.25.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.25.6.0")]
 
 namespace CMCP {
     internal sealed class Target {
@@ -41,8 +41,10 @@ namespace CMCP {
             }
         }
         internal static bool? ClientFlag(IDictionary<string, object> entry, string key) { object value; var clients = Obj(Get(entry, "clients")); return clients != null && clients.TryGetValue(key, out value) && value is bool ? (bool?)(bool)value : null; }
+        internal static bool WaitingClaudeWeb(string state) { return state=="waiting-pairing" || state=="waiting-authorization"; }
         internal static string ClientState(string state, bool running) {
             switch (state) {
+                case "waiting-pairing": case "waiting-authorization": return "已断开";
                 case "connected": case "configuring": case "config-error": return running ? "已连接" : "未运行";
                 case "recovering": case "unstable": case "connecting": case "offline": case "waiting-login": return running ? "正在重连" : "未运行";
                 default: return "已断开";
@@ -51,7 +53,8 @@ namespace CMCP {
         internal static string Caption(string state) {
             switch (state) {
                 case "connected": return "已连接";
-                case "waiting-login": return "等待网页登录";
+                case "waiting-login": case "waiting-pairing": return "等待网页登录";
+                case "waiting-authorization": return "等待 MCP 授权";
                 case "connecting": return "正在连接";
                 case "configuring": return "正在配置 Claude";
                 case "config-error": return "Claude 配置待处理";
@@ -73,6 +76,8 @@ namespace CMCP {
         internal static string Detail(string state) {
             switch (state) {
                 case "connected": return "后台已报告连接成功。可在云端 Claude 使用本机工具；新增配置后需完全退出并重新打开 Claude。";
+                case "waiting-pairing": return "请打开 ClaudeWeb 完成设备登录";
+                case "waiting-authorization": return "请在 ClaudeWeb 的账户设置中开启「授权 MCP」";
                 case "waiting-login": return "点击“打开云电脑”，在网页桌面入口输入桌面密码。MCP 将共用这次登录。";
                 case "password": return "保存的密码不正确或无法读取，已停止自动尝试。请停止此连接后编辑密码，或在网页桌面手动登录。";
                 case "locked": return "登录暂时锁定，已停止自动尝试。请等待云电脑解除限制后再手动登录。";
@@ -106,7 +111,7 @@ namespace CMCP {
         }
         internal static string WorkerDetail(Target target, string message, bool busyConnect) {
             bool waiting=busyConnect&&message.StartsWith("[4/5]")&&
-                (new[]{"waiting-login","offline","configuring","recovering","unstable"}.Contains(target.State)||PreparationDetail(target.State,target.Detail)!=null);
+                (WaitingClaudeWeb(target.State)||new[]{"waiting-login","offline","configuring","recovering","unstable"}.Contains(target.State)||PreparationDetail(target.State,target.Detail)!=null);
             return waiting ? Caption(target.State)+" · "+target.Detail : message;
         }
         internal static Snapshot Load(string directory) {
@@ -306,6 +311,16 @@ namespace CMCP {
                 check(LocalState.PreparationDetail("stopped","正在检查云端连接组件") == null, "stopped connections do not display stale preparation stages");
                 check(LocalState.PreparationDetail("error","SSH 主机指纹自动恢复失败，请检查服务器及本机 known_hosts 文件权限。") != null, "a final SSH fingerprint recovery failure is displayed on the connection card");
                 check(LocalState.WorkerDetail(new Target{State="connecting",Detail="正在校验云端连接组件"},"[4/5] 正在连接云电脑...",true).Contains("正在校验云端连接组件"), "pending start worker preserves the precise backend preparation stage");
+                check(LocalState.WaitingClaudeWeb("waiting-pairing") && LocalState.WaitingClaudeWeb("waiting-authorization") && LocalState.Caption("waiting-pairing") == "等待网页登录" && LocalState.Caption("waiting-authorization") == "等待 MCP 授权" && LocalState.ClientState("waiting-pairing", true) == "已断开" && LocalState.ClientState("waiting-authorization", true) == "已断开" && LocalState.WorkerDetail(new Target{State="waiting-pairing",Detail=LocalState.Detail("waiting-pairing")},"[4/5] 正在连接云电脑...",true).Contains("等待网页登录") && LocalState.WorkerDetail(new Target{State="waiting-authorization",Detail=LocalState.Detail("waiting-authorization")},"[4/5] 正在连接云电脑...",true).Contains("等待 MCP 授权"), "ClaudeWeb pairing and authorization states expose distinct captions, details and disconnected clients");
+                using(var pairCard=new TargetCard(new Target{Name="pair-demo",Url="https://cw.example.com",State="stopped"},new CardPreference{loginMode="cloudcli"})){
+                    pairCard.CloudTarget=new Target{Name="cloudcli:pair-demo",Url="https://cw.example.com",State="waiting-pairing",Detail=LocalState.Detail("waiting-pairing")};
+                    pairCard.UpdateActions();
+                    bool pairingOk=pairCard.StatusText.Text=="ClaudeWeb · 等待网页登录"&&pairCard.Connect.Text=="连接中"&&pairCard.Connect.Glyph=="stop"&&pairCard.Details.Open.Enabled;
+                    pairCard.CloudTarget.State="waiting-authorization";pairCard.CloudTarget.Detail=LocalState.Detail("waiting-authorization");
+                    pairCard.UpdateActions();
+                    bool authOk=pairCard.StatusText.Text=="ClaudeWeb · 等待 MCP 授权"&&pairCard.Connect.Text=="连接中"&&pairCard.Connect.Glyph=="stop"&&pairCard.Details.Open.Enabled;
+                    check(pairingOk&&authOk,"ClaudeWeb cards display pairing and authorization states while allowing stop and browser reopen");
+                }
                 File.WriteAllText(Path.Combine(temp, "link-status.json"), "{\"pid\":2147483647,\"targets\":{\"demo\":{\"state\":\"connected\"}}}");
                 check(LocalState.Load(temp).Targets[0].State == "stopped", "dead PID never reports connected");
                 File.WriteAllText(file, "[{\"name\":\"bad\",\"url\":\"https://user:secret@example.com\"}]"); check(LocalState.Load(temp).Targets.Count == 0, "credential-bearing URL is rejected");

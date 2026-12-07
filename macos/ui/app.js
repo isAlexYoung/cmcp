@@ -70,7 +70,7 @@ function theme(){
   if(element.lang!==data.preferences.language)element.lang=data.preferences.language;
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',theme);
-function stateName(target){if(!target.enabled)return '已停止';return ({connected:'已连接',connecting:'连接中',unstable:'正在恢复',recovering:'正在恢复',configuring:'正在配置 Claude','config-error':'连接异常','waiting-login':'等待网页登录',offline:'连接中',password:'需要更新密码',locked:'连接异常',expired:'连接异常',replaced:'连接已被接管',error:'连接异常'})[target.state]||'连接中';}
+function stateName(target){if(!target.enabled)return '已停止';return ({connected:'已连接',connecting:'连接中',unstable:'正在恢复',recovering:'正在恢复',configuring:'正在配置 Claude','config-error':'连接异常','waiting-login':'等待网页登录','waiting-pairing':'等待网页登录','waiting-authorization':'等待 MCP 授权',offline:'连接中',password:'需要更新密码',locked:'连接异常',expired:'连接异常',replaced:'连接已被接管',error:'连接异常'})[target.state]||'连接中';}
 function icon(dataURL,large=false){const box=el('div','project-icon'+(large?' editor-icon':''));if(dataURL){const img=el('img');img.src=dataURL;img.alt='';box.append(img);}else box.append(glyph('monitor'));return box;}
 function toolbar(title){const h=el('header');if(page!=='home')h.append(button('',()=>{editor=null;go('home');},{icon:'back',classes:'icon-button',title:'返回'}));h.append(el(page==='home'?'h1':'h2','',page==='home'?'CMCP':t(title)));if(page==='home'){const gear=button('',()=>go('settings'),{icon:'settings',classes:'icon-button soft gear',title:'设置'});gear.removeAttribute('title');gear.append(dot());const right=el('div','right');const add=button('添加设备',()=>openEditor(),{icon:'plus',classes:'primary'});add.removeAttribute('title');add.lastChild.replaceWith(el('span','add-device-label',t('添加设备')));right.append(add);const ring=el('div','update-ring');ring.hidden=true;ring.tabIndex=0;ring.setAttribute('role','progressbar');ring.setAttribute('aria-valuemin','0');ring.setAttribute('aria-valuemax','100');ring.dataset.focusKey='update:ring';ring.innerHTML='<svg viewBox="0 0 32 32" aria-hidden="true"><circle class="ring-track" cx="16" cy="16" r="12"/><circle class="ring-fill" cx="16" cy="16" r="12" pathLength="100"/><text class="ring-error" x="16" y="21">!</text></svg>';h.append(gear,ring,right);for(const [index,node]of [...h.querySelectorAll('button')].entries())node.dataset.focusKey='header:'+index;}return h;}
 function dot(){const node=el('span','dot');node.hidden=true;node.setAttribute('aria-hidden','true');return node;}
@@ -128,7 +128,15 @@ const channelText={
   '连接中':'Connecting','连接异常':'Connection failed','不可用':'Unavailable',
   '网页 SSH 隧道不可用':'SSH web tunnel unavailable','ClaudeWeb 网页不可用':'ClaudeWeb page unavailable',
 };
+Object.assign(english,{'等待 MCP 授权':'Waiting for MCP authorization','请打开 ClaudeWeb 完成设备登录':'Open ClaudeWeb to finish signing in.','请在 ClaudeWeb 的账户设置中开启「授权 MCP」':'Turn on Authorize MCP in ClaudeWeb account settings.'});
 function progress(target){
+  if(target.state==='waiting-pairing')return t('请打开 ClaudeWeb 完成设备登录');
+  if(target.state==='waiting-authorization'){
+    const suffix='请在 ClaudeWeb 的账户设置中开启「授权 MCP」';
+    if(data.preferences.language!=='en'&&target.message)return target.message;
+    if(target.message&&target.message.endsWith(' · '+suffix))return target.message.slice(0,-(suffix.length+3))+' · '+t(suffix);
+    return t(suffix);
+  }
   if(target.message){
     if(data.preferences.language!=='en')return target.message;
     const parts=target.message.split(' · ').map(part=>part.split('：'));

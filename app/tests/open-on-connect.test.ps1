@@ -35,6 +35,10 @@ Run 'cloudcli' @('connecting', 'connected') 2
 Check ($script:Opened -eq 1 -and $script:OpenCalls -eq 3) 'connect waits for the page entry and then opens it once'
 Run 'cloudcli' @('waiting-login', 'connected') 0
 Check ($script:Opened -eq 1) 'a page opened for a browser sign-in is not opened again'
+Run 'cloudcli' @('waiting-pairing') 2
+Check ($script:Opened -eq 1 -and $script:OpenCalls -eq 3 -and $script:AwaitingClaudeWeb) 'paired ClaudeWeb opens before MCP connects, even if the page entry arrives later'
+Run 'cloudcli' @('waiting-authorization') 0
+Check ($script:Opened -eq 1 -and $script:AwaitingClaudeWeb) 'a pending authorization leaves the backend connected to the page without marking MCP ready'
 Run 'shared-browser' @('connected') 0
 Check ($script:Opened -eq 0) 'a web desktop card that signed in without a browser is left as it was'
 $timer = [Diagnostics.Stopwatch]::StartNew()

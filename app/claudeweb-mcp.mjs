@@ -109,7 +109,7 @@ export function startPairedClaudewebMcp({routes,secret,id,policy,catalog,forward
   signal.addEventListener('abort',stop,{once:true});
   if(signal.aborted)stop();
 
-  async function request(entry,path,body,headers,timeout=5000) {
+  async function request(entry,path,body,headers,timeout=10000) {
     const response=await requestBuffered(new URL(path,entry.url),{
       method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(body),
       agent:entry.agent,signal:controller.signal,timeout,limit:32768,
@@ -123,10 +123,10 @@ export function startPairedClaudewebMcp({routes,secret,id,policy,catalog,forward
     active.clear();
   }
 
-  function report(message) {
+  function report(message, waitingState='connecting') {
     if(controller.signal.aborted)return;
     const connected=[...active.values()].some(route=>route.phase==='ready');
-    status(connected?'connected':'connecting',[label,message].filter(Boolean).join(' · '));
+    status(connected?'connected':waitingState,[label,message].filter(Boolean).join(' · '));
   }
 
   function startRoute(entry) {
@@ -176,12 +176,12 @@ export function startPairedClaudewebMcp({routes,secret,id,policy,catalog,forward
           report([...active.values()].some(route=>route.phase==='ready')?'本机工具已连接':'正在等待本机工具就绪…');
         } else {
           stopRoutes();
-          report('请在 ClaudeWeb 的账户设置中开启「授权 MCP」');
+          report('请在 ClaudeWeb 的账户设置中开启「授权 MCP」','waiting-authorization');
         }
       } else if(results.some(result=>result.value?.paired===false)) {
         if(wasPaired){agentSession=null;canTryAgent=true;}
         wasPaired=false;label='';stopRoutes();
-        report('请打开 ClaudeWeb 完成设备登录');
+        report('请打开 ClaudeWeb 完成设备登录','waiting-pairing');
       } else {
         report('正在重新连接 ClaudeWeb…');
       }

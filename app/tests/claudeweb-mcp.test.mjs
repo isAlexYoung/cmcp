@@ -20,7 +20,7 @@ async function fixture(t,{refuse=false,pairing=null}={}){
     if(refuse&&req.url==='/api/auth/cmcp/code'){res.statusCode=401;return res.end(JSON.stringify({error:{code:'AUTH_INVALID_PASSWORD'}}));}
     if(pairing&&req.url==='/api/auth/cmcp/paired-status'){
       assert.equal(req.headers.authorization,'CMCP '+pairing.secret);
-      return res.end(JSON.stringify({paired:true,allowed:pairing.allowed,label:pairing.label}));
+      return res.end(JSON.stringify({paired:pairing.paired!==false,allowed:pairing.allowed,label:pairing.label}));
     }
     const values={'/api/auth/cmcp':{protocol:'claudeweb-cmcp',version:1,capabilities:{webMcp:1,...(pairing?{deviceMcp:1}:{})}},'/api/auth/cmcp/code':{code:'one-use-code'},'/api/auth/cmcp/redeem':{token:'private-session'},'/api/auth/cmcp/session-code':{code:'browser-code'},'/api/auth/logout':{success:true}};
     res.end(JSON.stringify(values[req.url]||{}));
@@ -134,14 +134,17 @@ test('ClaudeWeb reports a lost SSH web tunnel while its independent MCP channel 
 
 
 test('paired connections share one device identity across web and SSH and only start relays once authorized',async t=>{
-  const id='a'.repeat(16),secret='b'.repeat(64),pairing={secret,allowed:false,label:'windows-web-家用'};
+  const id='a'.repeat(16),secret='b'.repeat(64),pairing={secret,paired:false,allowed:false,label:'windows-web-家用'};
   const cloud=await fixture(t,{pairing}),controller=new AbortController(),states=[];
   const bridge=startPairedClaudewebMcp({id,secret,catalog,forward:async()=>({}),
     routes:[{route:'web',url:cloud.url},{route:'ssh',url:cloud.url}],signal:controller.signal,
     status:(state,message)=>states.push([state,message])});
   t.after(()=>bridge.stop());
   assert.equal((await discoverCloudcli(cloud.url)).deviceMcp,true);
-  await until(()=>states.some(([,message])=>message.includes('授权 MCP')));
+  await until(()=>states.some(([state])=>state==='waiting-pairing'));
+  assert.equal(cloud.bootstraps.length,0);
+  pairing.paired=true;
+  await until(()=>states.some(([state])=>state==='waiting-authorization'),700);
   assert.equal(cloud.bootstraps.length,0);
   assert.ok(bridge.launchClaim.endsWith(createHash('sha256').update(secret).digest('hex')));
   assert.ok(!bridge.launchClaim.includes(secret));
@@ -150,7 +153,7 @@ test('paired connections share one device identity across web and SSH and only s
   assert.deepEqual(cloud.bootstraps.map(value=>value.name).sort(),['cmcp-ssh-'+id,'cmcp-web-'+id]);
   assert.ok(cloud.bootstraps.every(value=>value.connector.includes('cmcp-pc-'+id)));
   pairing.allowed=false;
-  await until(()=>cloud.sockets.size===0,700);
+  await until(()=>cloud.sockets.size===0&&states.at(-1)[0]==='waiting-authorization',700);
   assert.ok(states.some(([,message])=>message.includes('windows-web-家用')));
 });
 

@@ -161,7 +161,7 @@ namespace CMCP {
 
         internal void UpdateActions() {
             bool connected=Connection.State=="connected";
-            bool connecting=BusyConnect||Connection.State=="connecting"||Connection.State=="configuring"||Connection.State=="waiting-login"||(Connection.State=="recovering"||Connection.State=="unstable");
+            bool connecting=BusyConnect||LocalState.WaitingClaudeWeb(Connection.State)||Connection.State=="connecting"||Connection.State=="configuring"||Connection.State=="waiting-login"||(Connection.State=="recovering"||Connection.State=="unstable");
             Details.StatusOverride=BusyStop?"正在停止":BusyConnect&&Connection.State=="stopped"?"连接中":"";
             Connect.Text=BusyStop?"正在停止":connected?"成功连接":connecting?"连接中":"未连接";
             Connect.Glyph=connected?"check":connecting?"stop":"play";
@@ -169,7 +169,7 @@ namespace CMCP {
             Connect.Enabled=!BusyStop;
             Edit.Enabled=Delete.Enabled=!BusyConnect&&!BusyStop;
             Details.Stop.Enabled=!BusyStop;Details.Open.Enabled=!BusyStop;
-            string shown=SshActive?(SshStopping?"正在停止":SshState=="ready"?"已连接":SshState=="failed"?"连接异常":SshState=="recovering"?"正在恢复":SshState.Length>0?"连接中":"已停止"):BusyStop?"正在停止":(Connection.State=="recovering"||Connection.State=="unstable")?"正在恢复":connecting&&!connected?"连接中":LocalState.Caption(Connection.State);
+            string shown=SshActive?(SshStopping?"正在停止":SshState=="ready"?"已连接":SshState=="failed"?"连接异常":SshState=="recovering"?"正在恢复":SshState.Length>0?"连接中":"已停止"):BusyStop?"正在停止":(Connection.State=="recovering"||Connection.State=="unstable")?"正在恢复":connecting&&!connected&&!LocalState.WaitingClaudeWeb(Connection.State)?"连接中":LocalState.Caption(Connection.State);
             StatusText.Text=(SshActive?"Terminal":CloudActive?"ClaudeWeb":"WebDesktop")+" · "+L.Text(shown);StatusText.AccessibleName=StatusText.Text;
             tips.SetToolTip(Connect,connected?"点击停止此设备的连接":connecting?"连接中；可点击停止，或展开详情打开网页登录":"点击启动这一台设备");
             Connect.AccessibleName=L.Text(Connect.Text)+" · "+Connection.Url;

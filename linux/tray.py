@@ -25,13 +25,15 @@ ITEM_INFO = Gio.DBusNodeInfo.new_for_xml(f"""
 </interface></node>
 """)
 
-ACTIVE = {"connected", "connecting", "configuring", "waiting-login", "recovering", "unstable"}
+ACTIVE = {"connected", "connecting", "configuring", "waiting-login", "waiting-pairing", "waiting-authorization", "recovering", "unstable"}
 STATES = {
     "connected": ("已连接", "Connected"),
     "connecting": ("连接中", "Connecting"),
     "configuring": ("正在配置 Claude", "Setting up Claude"),
     "config-error": ("连接异常", "Connection error"),
     "waiting-login": ("等待网页登录", "Waiting for browser sign-in"),
+    "waiting-pairing": ("等待网页登录", "Waiting for browser sign-in"),
+    "waiting-authorization": ("等待 MCP 授权", "Waiting for MCP authorization"),
     "recovering": ("正在恢复", "Recovering"),
     "unstable": ("正在恢复", "Recovering"),
     "offline": ("等待网络恢复", "Waiting for network"),

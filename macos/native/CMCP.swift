@@ -124,7 +124,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         editTop.submenu = edit; main.addItem(editTop); NSApp.mainMenu = main
     }
     func trayState(_ state: String) -> String {
-        let names = ["connected": ("已连接", "Connected"), "recovering": ("正在恢复", "Recovering"), "unstable": ("正在恢复", "Recovering"), "connecting": ("连接中", "Connecting"), "configuring": ("正在配置 Claude", "Setting up Claude"), "waiting-login": ("等待网页登录", "Waiting for browser sign-in"), "offline": ("等待网络恢复", "Waiting for network"), "replaced": ("连接已被接管", "Connection replaced"), "password": ("需要更新密码", "Update password"), "locked": ("登录暂时锁定", "Sign-in locked"), "expired": ("访问已过期", "Access expired"), "stale": ("状态已过期", "Status unavailable"), "stopped": ("已停止", "Stopped")]
+        let names = ["connected": ("已连接", "Connected"), "recovering": ("正在恢复", "Recovering"), "unstable": ("正在恢复", "Recovering"), "connecting": ("连接中", "Connecting"), "configuring": ("正在配置 Claude", "Setting up Claude"), "waiting-login": ("等待网页登录", "Waiting for browser sign-in"), "waiting-pairing": ("等待网页登录", "Waiting for browser sign-in"), "waiting-authorization": ("等待 MCP 授权", "Waiting for MCP authorization"), "offline": ("等待网络恢复", "Waiting for network"), "replaced": ("连接已被接管", "Connection replaced"), "password": ("需要更新密码", "Update password"), "locked": ("登录暂时锁定", "Sign-in locked"), "expired": ("访问已过期", "Access expired"), "stale": ("状态已过期", "Status unavailable"), "stopped": ("已停止", "Stopped")]
         let value = names[state] ?? ("连接异常", "Connection error"); return tr(value.0, value.1)
     }
     func updateTrayMenu() {
@@ -169,7 +169,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             let title = NSMutableAttributedString(string: shown.label + "\t", attributes: [.font: font, .paragraphStyle: paragraph])
             title.append(NSAttributedString(string: shown.state, attributes: [.font: small, .paragraphStyle: paragraph, .foregroundColor: App.tone(shown.tone)]))
             row.attributedTitle = title; row.image = App.dot(shown.tone == 0 ? .tertiaryLabelColor : App.tone(shown.tone))
-            let active = ["connected", "connecting", "configuring", "waiting-login", "recovering", "unstable"].contains(state)
+            let active = ["connected", "connecting", "configuring", "waiting-login", "waiting-pairing", "waiting-authorization", "recovering", "unstable"].contains(state)
             let blocked = !ready || exitPending || trayUpdating || trayPending.contains(id)
             sub.items[0].title = tr("连接设备", "Connect device"); sub.items[0].isEnabled = !blocked && (ssh || !active)
             sub.items[1].title = tr("断开设备", "Disconnect device"); sub.items[1].isEnabled = !blocked && enabled

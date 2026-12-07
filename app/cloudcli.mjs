@@ -96,7 +96,7 @@ export async function createLaunchPage({url,signIn,launchClaim}){
       reply(res,200,{url:fragment?remote.origin+'/#'+fragment:remote.href});
     }catch{if(!res.headersSent&&!res.destroyed)reply(res,400,{error:'ClaudeWeb 暂时无法打开'});}
   });
-  server.requestTimeout=15000;server.headersTimeout=10000;server.on('clientError',(_e,s)=>s.destroy());
+  server.requestTimeout=30000;server.headersTimeout=10000;server.on('clientError',(_e,s)=>s.destroy());
   server.listen(0,'127.0.0.1');await once(server,'listening');origin='http://127.0.0.1:'+server.address().port;
   return {launchUrl:origin+'/__mcp/open#'+token,getSessionId:()=>null,getSessionAuth:()=>null,getLoginIssue:()=>null,invalidateSession(){},
     async close(){server.closeAllConnections();await new Promise(r=>server.close(r));}};

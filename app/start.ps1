@@ -140,6 +140,7 @@ function Wait-Connected($targets) {
     $last = @{}
     $opened = @{}
     $entryWait = @{}
+    $script:AwaitingClaudeWeb = $false
     while ((Get-Date) -lt $deadline) {
         Wait-Ui 1000
         if ($TargetName) {
@@ -163,6 +164,7 @@ function Wait-Connected($targets) {
             continue
         }
         $done = $true
+        $awaitingAny = $false
         foreach ($t in $targets) {
             $s = $null
             if ($status.targets) { $s = $status.targets.($t.name) }
@@ -170,12 +172,17 @@ function Wait-Connected($targets) {
             if ($s.state -eq 'waiting-login' -and !$opened[$t.name]) {
                 if (Open-SharedCloudBrowser $t.name) { $opened[$t.name] = $true; Write-Line '已打开网页桌面，请在网页中输入云电脑密码。' }
             }
-            # Standalone ClaudeWeb and a self-hosted CloudCLI never wait for a browser sign-in, so
-            # open their page once connected, as Mac and Ubuntu do; give its entry 15 s to appear.
-            if ($s.state -eq 'connected' -and $t.authMode -eq 'cloudcli' -and !$opened[$t.name]) {
+            # Paired standalone ClaudeWeb needs the browser before MCP can be connected.
+            # An authorization prompt may keep MCP offline after the page has signed in.
+            $awaitingClaudeWeb = $t.authMode -eq 'cloudcli' -and $s.state -in @('waiting-pairing', 'waiting-authorization')
+            if ($t.authMode -eq 'cloudcli' -and ($awaitingClaudeWeb -or $s.state -eq 'connected') -and !$opened[$t.name]) {
                 if (Open-SharedCloudBrowser $t.name) { $opened[$t.name] = $true; Write-Line '已打开 ClaudeWeb。' }
                 elseif (!$entryWait[$t.name]) { $entryWait[$t.name] = (Get-Date).AddSeconds(15); $done = $false; continue }
                 elseif ((Get-Date) -lt $entryWait[$t.name]) { $done = $false; continue }
+            }
+            if ($awaitingClaudeWeb) {
+                $awaitingAny = $true
+                continue
             }
             # 每一步的说明都显示出来（读取密码 → 登录 → 建立连接）
             $key = [string]$s.state + '|' + [string]$s.message
@@ -195,7 +202,12 @@ function Wait-Connected($targets) {
                 default { $done = $false }
             }
         }
-        if ($done) { Write-Ok '已连接到云电脑。'; return }
+        if ($done) {
+            $script:AwaitingClaudeWeb = $awaitingAny
+            if ($awaitingAny) { Write-Line '请在 ClaudeWeb 网页完成登录或授权；后台会继续等待。' }
+            else { Write-Ok '已连接到云电脑。' }
+            return
+        }
     }
     $lastMessage = ''
     foreach ($t in $targets) { if ($last[$t.name]) { $lastMessage = $last[$t.name].Split('|', 2)[1] } }
@@ -254,13 +266,15 @@ try {
     $lock.ReleaseMutex()
     $locked = $false
     Wait-Connected $targets
-    $restart = Install-Connectors $targets
-    Write-Line ''
-    $config = Get-LocalConfig
-    Write-Line ('Claude 现在可以使用本机的文件、命令和已安装程序（盘符：' + ($config.roots -join ', ') + '）。')
-    if ($restart) { Write-Warn '首次安装或更新：请在云电脑上完全退出 Claude 并重新打开一次。' }
-    Write-Line '现在可以关闭此窗口。共享模式重启电脑后，请在 CMCP 中点击“打开云电脑”并登录。网络中断只重连，不会重复登录。'
-    Write-Line '在管理界面选中云电脑后停止，只断开该目标；退出 CMCP 会停止全部连接。'
+    if (!$script:AwaitingClaudeWeb) {
+        $restart = Install-Connectors $targets
+        Write-Line ''
+        $config = Get-LocalConfig
+        Write-Line ('Claude 现在可以使用本机的文件、命令和已安装程序（盘符：' + ($config.roots -join ', ') + '）。')
+        if ($restart) { Write-Warn '首次安装或更新：请在云电脑上完全退出 Claude 并重新打开一次。' }
+        Write-Line '现在可以关闭此窗口。共享模式重启电脑后，请在 CMCP 中点击“打开云电脑”并登录。网络中断只重连，不会重复登录。'
+        Write-Line '在管理界面选中云电脑后停止，只断开该目标；退出 CMCP 会停止全部连接。'
+    }
     $success = $true
 } catch {
     $message = Get-ChineseError $_
@@ -290,6 +304,10 @@ if ($TargetName -and ($success -or $cancelled)) {
     }
     exit 0
 }
-if ($success) { Complete-ProgressWindow '连接成功' $true; exit 0 }
+if ($success) {
+    $title = if ($script:AwaitingClaudeWeb) { '等待 ClaudeWeb 登录或授权' } else { '连接成功' }
+    Complete-ProgressWindow $title $true
+    exit 0
+}
 Complete-ProgressWindow '启动失败' $false
 exit 1
