@@ -1,6 +1,6 @@
 {
   "name": "cmcp-mac",
-  "version": "4.25.6",
+  "version": "4.25.7",
   "description": "macOS outbound MCP bridge with native and terminal transports",
   "private": true,
   "keywords": [],
