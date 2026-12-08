@@ -287,7 +287,7 @@ function startLinks() {
   connections = createTargetConnections({readTargets,readNetworkRevision:()=>networkRevision(stateDir),
     readControls:() => readTargetControls(path.join(stateDir, 'target-controls.json')),
     status, onChange:writeBrowserEntries,
-    create:managedTargetFactory({openTunnel:async(t,signal)=>acquireWebTunnel({directory:stateDir,id:t.tunnel.id,login:readSshLogin(stateDir,t.tunnel.id),signal,env:{...process.env,CMCP_STATE_DIR:stateDir,CMCP_SSH_ASKPASS:t.tunnel.id,SSH_ASKPASS:path.resolve(here,"../CMCP.exe"),SSH_ASKPASS_REQUIRE:"force",DISPLAY:"cmcp"}}),proxyFor, machine:machineId(stateDir), version:bridgeVersion,
+    create:managedTargetFactory({stateDir,openTunnel:async(t,signal)=>acquireWebTunnel({directory:stateDir,id:t.tunnel.id,login:readSshLogin(stateDir,t.tunnel.id),signal,env:{...process.env,CMCP_STATE_DIR:stateDir,CMCP_SSH_ASKPASS:t.tunnel.id,SSH_ASKPASS:path.resolve(here,"../CMCP.exe"),SSH_ASKPASS_REQUIRE:"force",DISPLAY:"cmcp"}}),proxyFor, machine:machineId(stateDir), version:bridgeVersion,
       forward, catalog: registry, askPassword, notify, log, session:sessionMode, onReplaced:sessionMode ? () => stop(4) : undefined,
       sshOptions:id=>({login:readSshLogin(stateDir,id),env:{...process.env,CMCP_STATE_DIR:stateDir,CMCP_SSH_ASKPASS:id,SSH_ASKPASS:path.resolve(here,'../CMCP.exe'),SSH_ASKPASS_REQUIRE:'force',DISPLAY:'cmcp'}}),
       stopStandaloneSsh:id=>stopStandaloneSsh(stateDir,id),

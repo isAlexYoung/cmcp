@@ -1,4 +1,6 @@
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash,createHmac,randomBytes} from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {agentFor, startLink} from './link-client.mjs';
 import {requiresSharedSession} from './desktop-auth.mjs';
 import {createSharedSessionGateway} from './shared-session-gateway.mjs';
@@ -9,6 +11,7 @@ import {discoverCloudcli,createLaunchPage,cloudcliDevice,cloudcliName,SELF_HOSTE
 import {requestBuffered} from './desktop-auth.mjs';
 import {startClaudewebMcp,startPairedClaudewebMcp} from './claudeweb-mcp.mjs';
 import {startSshMcp} from './ssh-mcp.mjs';
+import {atomicWrite} from './mcp-tools.mjs';
 
 // Fixed texts, so the Windows card may show them as they are (Manager.cs PreparationDetail).
 export const SELF_HOSTED_READY='自行安装的 CloudCLI：网页可以打开。网址不支持 MCP 时，请选择 SSH。';
@@ -27,14 +30,32 @@ export async function claudewebCode({url,agent,password,signal,pairing}){
   return {issue:v?.error?.code==='AUTH_LOCKED'?CLAUDEWEB_LOCKED:CLAUDEWEB_PASSWORD};
 }
 
+function loadPairingKey(stateDir){
+  const file=path.join(stateDir,'claudeweb-pairing-key');
+  try{
+    const stat=fs.lstatSync(file);
+    if(!stat.isFile() || stat.nlink!==1 || stat.size!==64 || (process.platform!=='win32' && (stat.mode & 0o077))) throw Error('Unsafe ClaudeWeb pairing key');
+    const key=fs.readFileSync(file,'utf8');
+    if(!/^[a-f0-9]{64}$/.test(key))throw Error('Invalid ClaudeWeb pairing key');
+    return key;
+  }catch(error){
+    if(error.code!=='ENOENT')throw error;
+    const key=randomBytes(32).toString('hex');
+    atomicWrite(file,key);
+    return key;
+  }
+}
+
 // The production target factory is also exercised against independent local
 // HTTP/WebSocket desktops. Each target owns its agent, gateway and setup lease.
 export function managedTargetFactory({proxyFor, machine, version, forward, catalog, askPassword, notify, log, deviceName, recoveryOptions, healthOptions,
   openTunnel, sshOptions, stopStandaloneSsh, startSshBridge=startSshMcp, startWebBridge=startClaudewebMcp, startPairedBridge=startPairedClaudewebMcp,
-  passwordFor, session = false, onReplaced, onCloudcliKind = () => {}, selfHostedProbeMs = 15000, install = (t, auth, agent, signal, preparation) => new Cloud(t.url, auth, agent, signal,preparation).install()}) {
-  // Keep the pairing proof across connection restarts in the current app process.
-  const pairSecrets=new Map();
+  passwordFor, stateDir, session = false, onReplaced, onCloudcliKind = () => {}, selfHostedProbeMs = 15000, install = (t, auth, agent, signal, preparation) => new Cloud(t.url, auth, agent, signal,preparation).install()}) {
+  // The private state key survives process restarts. Each device gets a
+  // separate proof tied to its configured destinations.
+  let pairingKey;
   return async (t, {signal, current, status}) => {
+    const pairingDestination=t.pairingDestination??t.url;
     const record = {name:t.name, url:t.url, installed:null, installing:false, retryAt:0, auth:null,connected:false,connectionEpoch:0};
     const preparationCache={};
     const policy=t.policy, device=cloudcliDevice(t.name);
@@ -148,11 +169,12 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
           pairingSignal.throwIfAborted();
           const primary=routes[0];
           const id=createHash('sha256').update(machine+'\0'+(device||t.name)).digest('hex').slice(0,16);
-          if(!pairSecrets.has(id))pairSecrets.set(id,randomBytes(32).toString('hex'));
+          pairingKey??=stateDir?loadPairingKey(stateDir):randomBytes(32).toString('hex');
+          const secret=createHmac('sha256',Buffer.from(pairingKey,'hex')).update(JSON.stringify([id,pairingDestination])).digest('hex');
           const passwordName=primary.route==='web'&&t.tunnel?cloudcliName(device):t.name;
           const useSavedPassword=primary.route==='web'&&t.tunnel&&tunnelFailed?t.fallbackAutoLogin:t.autoLogin;
           const getPassword=useSavedPassword===true?()=>passwordFor(passwordName,signal):undefined;
-          record.link=startPairedBridge({routes,secret:pairSecrets.get(id),id,policy,catalog,forward,signal,device:device||'',
+          record.link=startPairedBridge({routes,secret,id,policy,catalog,forward,signal,device:device||'',
             passwordFor:getPassword,status:(state,message)=>{
               if (!current()) return;
               if (state==='connected' && routes.length>1) status.set(t.name,state,message);

@@ -37,8 +37,11 @@ export function configureClaudewebTargets(directory, targets, readLogin) {
     const dual = Boolean(login?.dualConnection === true && url);
     const policy = connectorPolicy(directory, id, primary, dual);
     const sshRevision=login&&(dual||primary==='ssh')?hash(JSON.stringify(login)):null;
+    // Use the configured destinations on both routes, independent of the
+    // selected route and temporary localhost port assigned to an SSH tunnel.
+    const pairingDestination = hash(JSON.stringify([url?.url, login && [login.host, login.port, login.username, login.cloudcliPort ?? 3001]]));
     return { ...target, policy, knownStandalone: kinds[id] === CLAUDEWEB,
-      sshAvailable: Boolean(login), fallbackUrl: dual ? url.url : null, fallbackAutoLogin: dual && url.autoLogin === true,
-      stamp: JSON.stringify([target.stamp, policy, dual ? url.stamp : null, sshRevision]) };
+      sshAvailable: Boolean(login), pairingDestination, fallbackUrl: dual ? url.url : null, fallbackAutoLogin: dual && url.autoLogin === true,
+      stamp: JSON.stringify([target.stamp, policy, dual ? url.stamp : null, sshRevision, pairingDestination]) };
   });
 }

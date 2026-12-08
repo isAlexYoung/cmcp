@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import http from 'node:http';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import {once} from 'node:events';
 import {createHash} from 'node:crypto';
 import {WebSocketServer} from 'ws';
@@ -20,12 +22,16 @@ async function fixture(t,{refuse=false,pairing=null}={}){
     if(refuse&&req.url==='/api/auth/cmcp/code'){res.statusCode=401;return res.end(JSON.stringify({error:{code:'AUTH_INVALID_PASSWORD'}}));}
     if(pairing&&req.url==='/api/auth/cmcp/paired-status'){
       assert.equal(req.headers.authorization,'CMCP '+pairing.secret);
+      if(pairing.unreachable){res.statusCode=502;return res.end('{}');}
       return res.end(JSON.stringify({paired:pairing.paired!==false,allowed:pairing.allowed,label:pairing.label}));
     }
     const values={'/api/auth/cmcp':{protocol:'claudeweb-cmcp',version:1,capabilities:{webMcp:1,...(pairing?{deviceMcp:1}:{})}},'/api/auth/cmcp/code':{code:'one-use-code'},'/api/auth/cmcp/redeem':{token:'private-session'},'/api/auth/cmcp/session-code':{code:'browser-code'},'/api/auth/logout':{success:true}};
     res.end(JSON.stringify(values[req.url]||{}));
   });
-  const wss=new WebSocketServer({server});
+  const wss=new WebSocketServer({server,verifyClient:(_info,done)=>{
+    if(pairing?.unreachable)done(false,503);
+    else done(true);
+  }});
   wss.on('connection',(socket,request)=>{
     sockets.add(socket);
     if(pairing){
@@ -185,4 +191,44 @@ test('a capable standalone server negotiates the paired transport over the forwa
   const opened=await fetch(launcher.origin+'/__mcp/direct',{method:'POST',headers:{origin:launcher.origin,
     'content-type':'application/json'},body:JSON.stringify({token:launcher.hash.slice(1)})});
   assert.equal((await opened.json()).url,cloud.url+'/#cmcp-pair=windows.ssh.'+'a'.repeat(16)+'.'+'b'.repeat(64));
+});
+
+test('a paired target reloads its proof and recovers after a proxy outage without a browser or saved password',async t=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'cmcp-pair-'));
+  const pairing={allowed:true};
+  const cloud=await fixture(t,{pairing});
+  const states=[];
+  const status={set:(_name,state)=>states.push(state)};
+  const configured={name:'cloudcli:fixture-device',authMode:'cloudcli',url:cloud.url,autoLogin:false};
+  const [target]=configureClaudewebTargets(directory,[configured],()=>null);
+  const controller=new AbortController();
+  t.after(()=>{controller.abort();fs.rmSync(directory,{recursive:true,force:true});});
+  let passwordReads=0;
+  const newProcess=()=>managedTargetFactory({stateDir:directory,machine:'pair-fixture',catalog,
+    proxyFor:async()=>'',forward:async()=>({}),
+    passwordFor:async()=>{passwordReads++;return '';},
+    startPairedBridge:options=>{
+      pairing.secret??=options.secret;
+      assert.equal(options.secret,pairing.secret);
+      return startPairedClaudewebMcp(options);
+    },
+  });
+  const options={signal:controller.signal,current:()=>true,status};
+  const first=await newProcess()(target,options);
+  await until(()=>states.at(-1)==='connected');
+  await first.stop();
+
+  pairing.unreachable=true;
+  states.length=0;
+  const polls=()=>cloud.calls.filter(({path})=>path==='/api/auth/cmcp/paired-status').length;
+  const initialPolls=polls();
+  const second=await newProcess()(target,options);
+  try{
+    await until(()=>polls()>initialPolls&&states.at(-1)==='connecting');
+    assert.equal(cloud.bootstraps.length,1);
+    pairing.unreachable=false;
+    await until(()=>states.at(-1)==='connected'&&cloud.bootstraps.length===2,800);
+    assert.equal(passwordReads,0);
+    assert.ok(!cloud.calls.some(({path})=>path==='/api/auth/cmcp/code'||path==='/api/auth/cmcp/redeem'));
+  }finally{await second.stop();}
 });

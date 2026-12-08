@@ -60,7 +60,7 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
     }catch{}
   };
   const connections=createTargetConnections({readTargets:()=>configureClaudewebTargets(directory,store.linkTargets(),(_directory,id)=>store.sshFor(id)),readControls:()=>store.controlMap(),readNetworkRevision:()=>proxyKey(store.preferences),status,
-    create:managedTargetFactory({openTunnel:async(t,signal)=>{const login=store.sshFor(t.tunnel.id);return acquireWebTunnel({directory,id:t.tunnel.id,login,signal,env:tunnelEnvironment(login,directory)});},proxyFor:networkProxy,machine,deviceName:os.hostname(),recoveryOptions:{limit:16384},version,forward:dispatcher.forward,catalog:dispatcher.registry,
+    create:managedTargetFactory({stateDir:directory,openTunnel:async(t,signal)=>{const login=store.sshFor(t.tunnel.id);return acquireWebTunnel({directory,id:t.tunnel.id,login,signal,env:tunnelEnvironment(login,directory)});},proxyFor:networkProxy,machine,deviceName:os.hostname(),recoveryOptions:{limit:16384},version,forward:dispatcher.forward,catalog:dispatcher.registry,
       askPassword:async()=>false,notify:()=>{},log,passwordFor:id=>store.password(id),onCloudcliKind:(id,kind,deviceMcp)=>recordCloudcliKind(directory,id,kind,deviceMcp),
       sshOptions:id=>{const login=store.sshFor(id);return {login,ssh:'/usr/bin/ssh',env:tunnelEnvironment(login,directory)};},
       stopStandaloneSsh:async id=>{if(channelState(directory,id))await stopChannel(directory,id);},
