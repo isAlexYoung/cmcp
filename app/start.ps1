@@ -63,39 +63,9 @@ function Confirm-Targets {
         $targets = @($targets | Where-Object { $_.name -ceq $TargetName })
         if (!$targets.Count) { throw '所选云电脑已不存在，请刷新列表。' }
     }
-    if (!$targets.Count) {
-        Write-Line '首次使用，请在弹出的窗口中输入云电脑的地址和密码。'
-        $cred = Show-CredentialDialog '' '首次使用，请输入要连接的云电脑信息：'
-        if (!$cred) { throw '已取消。' }
-        Save-CloudTarget (Get-TargetName $cred.Url) $cred.Url $cred.Password $cred.AuthMode
-        Write-Ok '云电脑设置已保存。'
-        return @(Get-ConnectionTargets)
-    }
-    foreach ($t in $targets) {
-        try {
-            # The background checks every protocol before logging in. Do not let
-            # an unreachable saved address delay opening a new shared desktop.
-            $mode = $t.authMode
-            if ($mode -in @('shared-browser','cloudcli')) {
-                if ($mode -eq 'shared-browser' -and $t.password -and $t.autoLogin -ne $true) { Save-CloudTarget $t.name $t.url '' 'shared-browser' }
-                Write-Ok ('网页桌面登录：' + $t.url)
-                continue
-            }
-            $plain = $null
-            try { $plain = Unprotect-Text $t.password } catch {}
-            if (!$plain) {
-                if ($ManagerMode) { throw '请在编辑页面更新旧版密码。' }
-                $cred = Show-CredentialDialog $t.url '保存的旧版云电脑密码无法读取，请重新输入：'
-                if (!$cred) { throw '已取消。' }
-                Save-CloudTarget $t.name $cred.Url $cred.Password $cred.AuthMode
-            }
-            Write-Ok ('已读取设置，登录协议由后台只读检查：' + $t.url)
-        } catch {
-            if ($ManagerMode -or $_.Exception.Message -match '^已取消') { throw }
-            Write-Warn ('暂时无法检查 ' + $t.url + '；后台会继续尝试，不会影响其它云电脑。')
-        }
-    }
-    return @(Get-ConnectionTargets | Where-Object { !$TargetName -or $_.name -ceq $TargetName })
+    if (!$targets.Count) { throw '请先在 CMCP 中填写 ClaudeWeb 地址或启用 ClaudeWeb SSH 隧道。' }
+    foreach ($t in $targets) { Write-Ok ('ClaudeWeb 登录：' + $t.url) }
+    return $targets
 }
 
 function Start-Background {
@@ -170,7 +140,7 @@ function Wait-Connected($targets) {
             if ($status.targets) { $s = $status.targets.($t.name) }
             if (!$s -or ($TargetName -and $s.revision -ne $script:Control.revision)) { $done = $false; continue }
             if ($s.state -eq 'waiting-login' -and !$opened[$t.name]) {
-                if (Open-SharedCloudBrowser $t.name) { $opened[$t.name] = $true; Write-Line '已打开网页桌面，请在网页中输入云电脑密码。' }
+                if (Open-SharedCloudBrowser $t.name) { $opened[$t.name] = $true; Write-Line '已打开 ClaudeWeb，请在网页中输入登录密码。' }
             }
             # Paired standalone ClaudeWeb needs the browser before MCP can be connected.
             # An authorization prompt may keep MCP offline after the page has signed in.
@@ -192,7 +162,7 @@ function Wait-Connected($targets) {
             }
             switch ($s.state) {
                 'connected' { }
-                'password' { throw '保存的密码未通过或无法读取；自动尝试已停止。请停止此连接后编辑密码，或在网页桌面手动登录。' }
+                'password' { throw '保存的密码未通过或无法读取；自动尝试已停止。请停止此连接后编辑密码，或在ClaudeWeb 手动登录。' }
                 'outdated' { throw '云电脑版本过旧，不支持直连。请联系管理员更新云电脑。' }
                 'replaced' { throw '另一台电脑也在连接这台云电脑。请先在那台电脑上断开。' }
                 'expired' { throw $s.message }

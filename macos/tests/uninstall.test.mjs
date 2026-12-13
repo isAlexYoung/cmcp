@@ -58,7 +58,7 @@ function managerFixture(t,installation,removeCloud){
   return createManager({directory:d,secrets,installation,removeCloud,detectShared:async()=>true,proxy:async()=>'',dispatcher:{forward:async()=>null,close:async()=>{}}}).then(m=>{t.after(()=>m.close());return {m,deleted};});
 }
 const post=(m,token=m.token)=>fetch(m.origin+'/api/uninstall',{method:'POST',headers:{'content-type':'application/json','x-cmcp-token':token},body:JSON.stringify({appPid:12345})});
-const target=(url,password='')=>({url,label:'Mac',password,autoLogin:!!password,icon:''});
+const target=(url,password='')=>({cloudcli:{url,password,autoLogin:!!password},label:'Mac',icon:''});
 test('uninstall route stops connections, deletes saved passwords, reports cloud failures and starts the helper',async t=>{
   const launched=[],removed=[];
   const {m,deleted}=await managerFixture(t,{check(){},launch:pids=>launched.push(pids)},async value=>{removed.push(value.url);if(value.url.includes('second'))throw Error('unreachable');});
@@ -74,7 +74,7 @@ test('uninstall changes nothing when the application cannot be removed',async t=
   const {m,deleted}=await managerFixture(t,{check(){throw Error('read-only');},launch(){launched++;}},async()=>assert.fail('cloud must stay configured'));
   await m.store.save(target('https://first.invalid','secret'),async()=>true);m.store.setEnabled(null,true);
   assert.equal((await post(m)).status,400);assert.equal(launched,0);assert.equal(deleted.length,0);
-  assert.equal([...m.store.controlMap().values()][0].enabled,true);assert.equal(m.store.targets.length,1);
+  assert.equal([...m.store.controlMap().values()][0].enabled,true);assert.equal(m.store.cloudcli.logins.length,1);
 });
 test('uninstall helper stops waiting and removes files when started as a program',{skip:process.platform==='win32'},t=>{
   const d=directory(t),{bundle,state}=fixture(d);

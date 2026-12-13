@@ -12,13 +12,13 @@ if ((Test-Path -LiteralPath $destination) -or (Test-Path -LiteralPath $zip)) { t
 $required = @('CMCP.exe','app\server.mjs','app\start.ps1','app\manager-open.ps1','app\target-controls.ps1','app\target-connections.mjs','app\managed-target.mjs','app\cloudpc-connector.py','app\cloudpc-relay.py','app\runtime\node.exe','app\runtime\LICENSE','app\LICENSE','app\assets\cmcp.ico','app\node_modules\@modelcontextprotocol\server-filesystem\dist\index.js','app\node_modules\@modelcontextprotocol\sdk\package.json','app\package-lock.json','THIRD_PARTY_NOTICES.txt','tools\desktop-ui\Manager.cs','tools\desktop-ui\Shortcuts.cs','tools\desktop-ui\ShortcutTests.cs')
 $items = @('CMCP.exe','app','tools','THIRD_PARTY_NOTICES.txt')
 $required += @('app\blender-tools.mjs')
-$required += @('app\manager-targets.ps1','app\remove-cloudpc.ps1','tools\desktop-ui\Dashboard.cs','tools\desktop-ui\DashboardControls.cs','tools\desktop-ui\DashboardTests.cs','tools\desktop-ui\UiPreferences.cs')
+$required += @('tools\desktop-ui\Dashboard.cs','tools\desktop-ui\DashboardControls.cs','tools\desktop-ui\DashboardTests.cs','tools\desktop-ui\UiPreferences.cs')
 $required += @('tools\desktop-ui\TargetCard.cs','tools\desktop-ui\TargetEditorPage.cs','tools\desktop-ui\NativeFrame.cs')
-$required += @('app\manager-events.ps1','app\manager-save.ps1','tools\desktop-ui\InlineWorker.cs','tools\desktop-ui\CardList.cs')
+$required += @('app\manager-events.ps1','tools\desktop-ui\InlineWorker.cs','tools\desktop-ui\CardList.cs')
 $required += @('app\shared-autofill.mjs','app\web-recovery.mjs','app\static-assets.mjs')
 $required += @('app\direct-browser.mjs')
 $required += @('app\cloudcli.mjs','app\ssh-web.mjs','tools\desktop-ui\CloudCliLogin.cs')
-$required += @('app\cloudcli-setup.mjs','app\cloudcli-setup.py','tools\desktop-ui\CloudCliSetup.cs')
+$required += @('app\cloudcli-setup.mjs','app\claudeweb-install.mjs','app\cloudcli-setup.py','tools\desktop-ui\CloudCliSetup.cs')
 $required += @('app\claudeweb-mcp.mjs','app\connection-policy.mjs','app\managed-connector.py')
 $required += @('app\local-agent-settings.mjs','app\local-agent-config.mjs','app\claudeweb-chat-client.mjs','app\local-agent-mcp.mjs','app\node_modules\jsonc-parser\package.json','app\node_modules\toml-eslint-parser\package.json','app\node_modules\yaml\package.json')
 $required += @('app\connection-transport.mjs')
@@ -35,6 +35,11 @@ $required += @('app\tool-registry.mjs','app\mcp-tools.mjs','app\mcp-proxy.mjs','
 foreach ($item in $required) { if (!(Test-Path -LiteralPath (Join-Path $projectRoot $item))) { throw "缺少打包文件：$item" } }
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 foreach ($item in $items) { Copy-Item -LiteralPath (Join-Path $projectRoot $item) -Destination $destination -Recurse }
+# Keep the legacy desktop profile tools in the source tree for migration tests only.
+foreach ($legacy in @('add-cloudpc.ps1','remove-cloudpc.ps1','manager-save.ps1','manager-targets.ps1','ask-password.ps1')) {
+    $staged = Join-Path (Join-Path $destination 'app') $legacy
+    if (Test-Path -LiteralPath $staged -PathType Leaf) { Remove-Item -LiteralPath $staged }
+}
 # Regression tests run in CI; users do not need them.
 Remove-Item -LiteralPath (Join-Path $destination 'app\tests') -Recurse -Force
 # Only the installer build needs these.

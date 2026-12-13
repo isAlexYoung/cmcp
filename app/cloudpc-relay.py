@@ -28,6 +28,11 @@ MAX_REQUEST = 8 * 1024 * 1024
 MAX_RESPONSE = 40 * 1024 * 1024
 LINK_DIR = Path.home() / ".local" / "share" / "cloudpc-link"
 CC_SHARED = os.environ.get('CLOUDPC_CC_SHARED') == '1'
+OUTPUT_TIMEOUT = 10
+
+
+class RelayBusy(RuntimeError):
+    pass
 
 
 def directory_mode(directory):
@@ -50,7 +55,9 @@ class Relay:
         self.directory = Path(directory)
         self.path = self.directory / "link.sock"
         self.stop = threading.Event()
+        self.signal_stop = False
         self.output_lock = threading.Lock()
+        self.output_fd = None
         self.pending_lock = threading.Lock()
         self.pending = {}
         self.pc = None
@@ -69,11 +76,50 @@ class Relay:
         # Questions a tool asks during a call (MCP elicitation), by question ID -> call key.
         self.asks = {}
 
+    def stopping(self):
+        return self.signal_stop or self.stop.is_set()
+
     def emit(self, message):
+        if self.stopping():
+            raise BrokenPipeError("Relay is stopping")
         data = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        with self.output_lock:
-            sys.stdout.buffer.write(PREFIX + base64.b64encode(data) + b"\n")
-            sys.stdout.buffer.flush()
+        packet = PREFIX + base64.b64encode(data) + b"\n"
+        if self.output_fd is None:
+            with self.output_lock:
+                sys.stdout.buffer.write(packet)
+                sys.stdout.buffer.flush()
+            return
+        deadline = time.monotonic() + OUTPUT_TIMEOUT
+        while not self.output_lock.acquire(timeout=0.2):
+            if self.stopping():
+                raise BrokenPipeError("Relay is stopping")
+            if time.monotonic() >= deadline:
+                self.stop.set()
+                raise TimeoutError("Relay output is blocked")
+        try:
+            pending = memoryview(packet)
+            last_progress = time.monotonic()
+            while pending:
+                if self.stopping():
+                    raise BrokenPipeError("Relay is stopping")
+                if time.monotonic() - last_progress >= OUTPUT_TIMEOUT:
+                    raise TimeoutError("Relay output is blocked")
+                _, writable, _ = select.select([], [self.output_fd], [], 0.2)
+                if not writable:
+                    continue
+                try:
+                    written = os.write(self.output_fd, pending[:65536])
+                except BlockingIOError:
+                    continue
+                if written == 0:
+                    raise BrokenPipeError("Relay output is closed")
+                pending = pending[written:]
+                last_progress = time.monotonic()
+        except OSError:
+            self.stop.set()
+            raise
+        finally:
+            self.output_lock.release()
 
     def relay_request(self, probe, op, **fields):
         probe.sendall((json.dumps({"id": 1, "op": op, **fields}) + "\n").encode())
@@ -82,7 +128,7 @@ class Relay:
 
     def wait_for_lock(self, seconds):
         deadline = time.monotonic() + seconds
-        while not self.stop.is_set():
+        while not self.stopping():
             try:
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return True
@@ -92,10 +138,10 @@ class Relay:
                 time.sleep(0.1)
         return False
 
-    def retire_stuck_url_relay(self, machine, legacy_machine):
+    def retire_stuck_relay(self, machine, legacy_machine):
         # Only a stable Linux process handle, the private socket's peer identity and
         # the kernel's record for this precise lock may authorize retiring an old relay.
-        if self.stop.is_set() or not (isinstance(legacy_machine, str) and legacy_machine and hasattr(socket, "SO_PEERCRED")
+        if self.stopping() or not (isinstance(machine, str) and machine and hasattr(socket, "SO_PEERCRED")
                 and hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal")):
             return False
         pidfd = None
@@ -108,7 +154,10 @@ class Relay:
                     return False
                 pidfd = os.pidfd_open(pid)
                 reply = self.relay_request(probe, "status")
-                if not reply.get("ok") or (reply.get("pc") or {}).get("machine") not in (machine, legacy_machine):
+                identities = [machine]
+                if isinstance(legacy_machine, str) and legacy_machine:
+                    identities.append(legacy_machine)
+                if not reply.get("ok") or (reply.get("pc") or {}).get("machine") not in identities:
                     return False
             lock = os.fstat(self.lock.fileno())
             for sig, wait in ((signal.SIGTERM, 1), (signal.SIGKILL, 4)):
@@ -119,7 +168,7 @@ class Relay:
                         == (os.major(lock.st_dev), os.minor(lock.st_dev), lock.st_ino)
                         for parts in (line.split() for line in locks) if len(parts) >= 6
                     )
-                if not owner or self.stop.is_set():
+                if not owner or self.stopping():
                     break
                 signal.pidfd_send_signal(pidfd, sig)
                 if self.wait_for_lock(wait):
@@ -132,7 +181,7 @@ class Relay:
         return self.wait_for_lock(0)
 
     def replace_existing(self, machine, legacy_machine):
-        if self.stop.is_set():
+        if self.stopping():
             return
         try:
             with socket.socket(socket.AF_UNIX) as probe:
@@ -144,8 +193,8 @@ class Relay:
             wait = 0.5
         else:
             wait = 4
-        if not self.wait_for_lock(wait) and not self.retire_stuck_url_relay(machine, legacy_machine) and not self.stop.is_set():
-            raise RuntimeError("旧的兼容连接未能结束，请稍后重试")
+        if not self.wait_for_lock(wait) and not self.retire_stuck_relay(machine, legacy_machine) and not self.stopping():
+            raise RelayBusy("旧的兼容连接未能结束，请稍后重试")
 
     def start(self, hello):
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -157,7 +206,7 @@ class Relay:
         os.fchmod(self.lock.fileno(),0o660 if CC_SHARED else 0o600)
         if not self.wait_for_lock(0):
             self.replace_existing(str(hello.get("machine", "")), hello.get("legacyMachine"))
-            if self.stop.is_set():
+            if self.stopping():
                 return
         if self.path.exists() or self.path.is_symlink():
             if self.path.is_symlink() or not stat.S_ISSOCK(self.path.stat().st_mode):
@@ -229,12 +278,12 @@ class Relay:
             output.write((json.dumps({"id": request.get("id"), "ok": True, "event": "watching"}) + "\n").encode())
             output.flush()
             known = since if isinstance(since, str) else None
-            while not self.stop.is_set():
+            while not self.stopping():
                 with self.catalog_changed:
                     if self.catalog in (None, known):
                         self.catalog_changed.wait(25)
                     current = self.catalog
-                if self.stop.is_set():
+                if self.stopping():
                     break
                 if current is not None and current != known:
                     known = current
@@ -255,7 +304,7 @@ class Relay:
         if op == "answer":
             return self.answer(request, reply)
         if op == "status":
-            return dict(reply, connected=not self.stop.is_set(), pc=self.pc, recovery=self.recovery)
+            return dict(reply, connected=not self.stopping(), pc=self.pc, recovery=self.recovery)
         if op == "replace":
             return reply
         if op not in ("call", "result"):
@@ -276,7 +325,7 @@ class Relay:
         entry = {"event": event, "touched": time.monotonic(),
                  "interim": interim if op == "call" and request.get("asks") is True else None}
         with self.pending_lock:
-            if self.stop.is_set():
+            if self.stopping():
                 return dict(reply, ok=False, code="offline", delivery="not_sent", error="本地电脑当前未连接")
             if len(self.pending) >= 64:
                 return dict(reply, ok=False, code="error", error="同时进行的操作太多，请稍后重试")
@@ -288,7 +337,7 @@ class Relay:
             self.emit(packet)
             limit = 5 if op == 'result' else 180
             while not event.wait(0.2):
-                if self.stop.is_set():
+                if self.stopping():
                     return dict(reply, ok=False, code="disconnected", error="执行期间连接断开，结果尚未确认")
                 # The deadline counts from the last question or answer, so a user who takes a
                 # while to answer does not time the call out.
@@ -431,19 +480,27 @@ class Relay:
         if sys.stdin.isatty():
             previous = termios.tcgetattr(sys.stdin.fileno())
             tty.setraw(sys.stdin.fileno())  # no echo, line truncation or XON/XOFF
+        def received_signal(*_):
+            # Event.set() acquires a non-reentrant lock. A signal may arrive
+            # while the main thread already holds it during close().
+            self.signal_stop = True
+
         for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            signal.signal(signum, lambda *_: self.stop.set())
+            signal.signal(signum, received_signal)
+        self.output_fd = sys.stdout.fileno()
+        output_blocking = os.get_blocking(self.output_fd)
+        os.set_blocking(self.output_fd, False)
         try:
             self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             directory_mode(self.directory)
             if not CC_SHARED:os.chmod(Path(__file__), 0o600)
             # bash leaves the cursor after its prompt/escape sequence. Start the
             # first framed packet on a fresh line, even with bracketed paste on.
-            sys.stdout.buffer.write(b"\n")
+            os.write(self.output_fd, b"\n")
             self.emit({"t": "ready"})
             buffer = b""
             last_input = time.monotonic()
-            while not self.stop.is_set():
+            while not self.stopping():
                 if time.monotonic() - last_input > 65:
                     break  # detached terminal after network loss: release link.sock
                 readable, _, _ = select.select([sys.stdin.buffer], [], [], 0.2)
@@ -463,9 +520,11 @@ class Relay:
                     raise ValueError("Terminal packet too large")
         except Exception as error:
             with contextlib.suppress(OSError):
-                self.emit({"t": "error", "error": str(error)})
+                self.emit({"t": "error", "error": str(error), **({"code": "RELAY_BUSY"} if isinstance(error, RelayBusy) else {})})
         finally:
             self.close()
+            os.set_blocking(self.output_fd, output_blocking)
+            self.output_fd = None
             if previous is not None:
                 with contextlib.suppress(OSError, termios.error):
                     termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, previous)

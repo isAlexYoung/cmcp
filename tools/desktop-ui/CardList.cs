@@ -17,28 +17,38 @@ namespace CMCP {
         readonly Timer motion=new Timer{Interval=15};
         readonly Dictionary<Control,int> destinations=new Dictionary<Control,int>();
         List<TargetCard> order, original;
-        Dictionary<TargetCard,int> centers;
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        bool trackPointer;
+        FrameClock edgeFrames;
+        readonly System.Diagnostics.Stopwatch edgeClock=new System.Diagnostics.Stopwatch();
+        int dragY;
+        double edgeRemainder;
         TargetCard dragging;
         int dragOffset,scrollOffset,contentHeight;
         internal Action WheelStarted;
         internal event Action<string,string> Sorted;
         internal bool Sorting { get { return dragging!=null; } }
+        internal bool IsDragging(TargetCard card){return dragging==card;}
         internal bool Resizing;
         internal bool Moving { get { return motion.Enabled; } }
         internal CardList():base(true){motion.Tick+=delegate{Advance();};}
         internal int MaxScrollOffset { get { return Math.Max(0,contentHeight-ClientSize.Height); } }
         internal int ScrollOffset { get { return scrollOffset; } set { StopGlide();MoveViewport(value); } }
         protected override int WheelOffset { get { return scrollOffset; } }
-        protected override int WheelLimit { get { return Sorting?0:MaxScrollOffset; } }
+        protected override int WheelLimit { get { return MaxScrollOffset; } }
         protected override bool AnimateWheel { get { return Motion.Enabled; } }
-        protected override bool CoalesceWheelInput { get { return true; } }
+        protected override void EndWheel(){
+            if(!Visible||Disposing||IsDisposed||Sorting)return;
+            foreach(var card in destinations.Keys.OfType<TargetCard>())card.SyncPointer();
+        }
         protected override void BeginWheel(){
             if(WheelStarted!=null)WheelStarted();
             foreach(var card in destinations.Keys.OfType<TargetCard>())card.FinishHoverMotion();
         }
         protected override void ScrollWheelTo(int value){MoveViewport(value);}
         protected override void OnSizeChanged(EventArgs e){StopGlide();motion.Stop();base.OnSizeChanged(e);}
-        protected override void OnVisibleChanged(EventArgs e){if(!Visible)StopGlide();base.OnVisibleChanged(e);}
+        protected override void OnVisibleChanged(EventArgs e){if(!Visible){StopGlide();EndSort(false);}base.OnVisibleChanged(e);}
+        internal void CancelWheel(){StopGlide();}
         internal void Reveal(Control control){
             if(!Visible||control.IsDisposed)return;
             var bounds=RectangleToClient(control.RectangleToScreen(control.ClientRectangle));
@@ -49,7 +59,7 @@ namespace CMCP {
             value=Math.Max(0,Math.Min(MaxScrollOffset,value));
             int delta=value-scrollOffset;if(delta==0)return;
             scrollOffset=value;
-            var cards=destinations.Keys.Where(card=>card.Parent==this).ToArray();
+            var cards=destinations.Keys.Where(card=>card.Parent==this&&card!=dragging).ToArray();
             var tops=cards.Select(card=>card.Top-delta).ToArray();
             // Default WinForms scrolling copies old pixels before its child HWNDs move.
             // Move the whole list in one batch, then paint the viewport and its children.
@@ -58,6 +68,7 @@ namespace CMCP {
                 batch=DeferWindowPos(batch,cards[i].Handle,IntPtr.Zero,cards[i].Left,tops[i],0,0,MoveWithoutCopy);
             if(batch==IntPtr.Zero||!EndDeferWindowPos(batch))
                 for(int i=0;i<cards.Length;i++)cards[i].Top=tops[i];
+            if(Sorting)PositionDrag();
             PaintPositions();
         }
         internal void Place(IList<TargetCard> cards,bool animate){
@@ -105,27 +116,97 @@ namespace CMCP {
             if(IsHandleCreated&&Visible)RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,0x0185); // INVALIDATE | ERASE | ALLCHILDREN | UPDATENOW
             else Invalidate(true);
         }
-        internal void FinishMotion(){while(motion.Enabled)Advance();}
-        internal void BeginSort(TargetCard card,int pointerY){
+        internal void FinishMotion(){
+            if(!motion.Enabled)return;
+            motion.Stop();
+            SuspendLayout();
+            try{
+                foreach(var pair in destinations)
+                    if(pair.Key!=dragging&&pair.Key.Parent==this)pair.Key.Top=pair.Value-scrollOffset;
+            }finally{ResumeLayout(false);}
+            PaintPositions();
+        }
+        internal void BeginSort(TargetCard card,int pointerY,bool mouse=false){
+            if(Sorting)return;
+            int grip=pointerY-card.Top;
             StopGlide();FinishMotion();original=Controls.OfType<TargetCard>().OrderBy(c=>c.Top).ToList();order=original.ToList();
-            centers=original.ToDictionary(c=>c,c=>c.Top+scrollOffset+c.Height/2);
-            dragging=card;dragOffset=pointerY-card.Top;card.BringToFront();
+            dragging=card;dragY=pointerY;dragOffset=grip;trackPointer=mouse;
+            card.BringToFront();card.FinishHoverMotion();
+            if(trackPointer)UpdateEdgeScroll();
         }
         internal void MoveSort(int pointerY){
             if(!Sorting)return;
-            int top=Math.Max(-scrollOffset,Math.Min(contentHeight-dragging.Height-scrollOffset,pointerY-dragOffset));
-            int center=top+scrollOffset+dragging.Height/2;
-            var next=original.Where(c=>c!=dragging).ToList();int index=next.Count(c=>centers[c]<center);
-            next.Insert(index,dragging);
-            if(!next.SequenceEqual(order)){order=next;Place(order,true);}
-            dragging.Top=top;PaintPositions();
+            dragY=Math.Max(0,Math.Min(ClientSize.Height,pointerY));
+            PositionDrag();
+            UpdateEdgeScroll();
+            PaintPositions();
+        }
+        void PositionDrag(){
+            // Compare the desired top with the centres of the remaining cards,
+            // closing the original gap first. This also works for expanded cards.
+            int top=Math.Max(0,Math.Min(contentHeight-dragging.Height,dragY-dragOffset+scrollOffset));
+            int y=0,index=0;
+            foreach(var item in original){
+                if(item==dragging)continue;
+                if(top<=y+item.Height/2)break;
+                y+=item.Height+Palette.Gap;index++;
+            }
+            if(order[index]!=dragging){
+                order.Remove(dragging);order.Insert(index,dragging);Place(order,true);
+            }
+            dragging.Top=top-scrollOffset;
+        }
+        double EdgeSpeed(){
+            int band=Math.Min(84,ClientSize.Height/4);
+            if(band<=0)return 0;
+            int inset=Math.Min(dragY,ClientSize.Height-dragY);
+            if(inset>=band)return 0;
+            bool up=dragY<band;
+            if(up?scrollOffset==0:scrollOffset>=MaxScrollOffset)return 0;
+            double depth=1-Math.Max(0,inset)/(double)band;
+            return (up?-1:1)*(100+1280*depth*depth);
+        }
+        void UpdateEdgeScroll(){
+            if(!trackPointer&&EdgeSpeed()==0){StopEdgeScroll();return;}
+            if(edgeFrames!=null)return;
+            edgeClock.Restart();edgeFrames=new FrameClock(this,EdgeTick);edgeFrames.Start();
+        }
+        void EdgeTick(){
+            if(!Sorting||!Visible){EndSort(false);return;}
+            int previous=dragY;
+            if(trackPointer){
+                if(!dragging.Capture){EndSort(false);return;}
+                // A release outside the window can arrive late or be lost. Never
+                // keep scrolling from the last recorded pointer position.
+                if(GetAsyncKeyState(SystemInformation.MouseButtonsSwapped?2:1)>=0){EndSort(true);return;}
+                // Sample in viewport coordinates, independent of the moving card.
+                dragY=Math.Max(0,Math.Min(ClientSize.Height,PointToClient(Cursor.Position).Y));
+            }
+            double speed=EdgeSpeed();
+            if(speed==0&&!trackPointer){StopEdgeScroll();return;}
+            double seconds=Math.Min(.05,edgeClock.Elapsed.TotalSeconds);edgeClock.Restart();
+            edgeRemainder=speed==0?0:edgeRemainder+speed*seconds;
+            int delta=(int)edgeRemainder;edgeRemainder-=delta;
+            if(delta!=0)MoveViewport(scrollOffset+delta);
+            else if(previous!=dragY){PositionDrag();PaintPositions();}
+        }
+        void StopEdgeScroll(){
+            if(edgeFrames!=null){edgeFrames.Stop();edgeFrames=null;}
+            edgeClock.Stop();edgeRemainder=0;
         }
         internal void EndSort(bool commit){
             if(!Sorting)return;
+            StopEdgeScroll();StopGlide();
             var card=dragging;var next=commit?order:original;dragging=null;
+            bool release=trackPointer;trackPointer=false;
             int index=next.IndexOf(card);string before=index+1<next.Count?next[index+1].Target.Name:"";
-            Place(next,true);if(commit&&Sorted!=null)Sorted(card.Target.Name,before);
+            bool changed=commit&&original.IndexOf(card)!=index;
+            original=order=null;
+            if(release)card.ReleaseDrag();
+            Place(next,true);
+            if(changed&&Sorted!=null)Sorted(card.Target.Name,before);
+            FinishMotion();
         }
-        protected override void Dispose(bool disposing){if(disposing){motion.Stop();motion.Dispose();}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){StopEdgeScroll();motion.Stop();motion.Dispose();}base.Dispose(disposing);}
     }
 }

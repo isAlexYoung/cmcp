@@ -183,7 +183,6 @@ listener.on('error', async error => { log('listen failed: ' + error.message); aw
 
 /* ---------------- Outbound links to the cloud computers ---------------- */
 
-const targetsFile = path.join(stateDir, 'cloudpc-targets.json');
 const status = new StatusBoard(path.join(stateDir, 'link-status.json'));
 let connections;
 const entriesFile = path.join(stateDir, 'browser-entries.json');
@@ -235,8 +234,9 @@ function writeBrowserEntries() {
     browserEntriesCache = body;
   } catch { log('cannot save browser entries; will retry'); }
 }
-const dialogs = new Map();
-const readTargets = () => {let targets=[];try{const list=readJson(targetsFile);targets=Array.isArray(list)?list:[list];}catch{}try{return configureClaudewebTargets(stateDir,[...targets,...cloudcliTargets(readCloudcliLogins(stateDir)),...readTunnelTargets(stateDir)],readSshLogin);}catch{return targets;}};
+const readTargets = () => configureClaudewebTargets(stateDir,[
+  ...cloudcliTargets(readCloudcliLogins(stateDir)),...readTunnelTargets(stateDir)
+],readSshLogin);
 
 const powershellExe = process.env.CLOUDPC_POWERSHELL || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 
@@ -265,14 +265,6 @@ async function forward(msg, ctx) {
   return registry.forward(msg, ctx);
 }
 
-// One dialog per cloud computer at a time; resolves true when a new password was verified and saved.
-function askPassword(name, reason) {
-  if (!dialogs.has(name)) {
-    dialogs.set(name, powershell('ask-password.ps1', ['-Name', name, '-Reason', reason], { timeoutMs: 0 }).then(r => r.code === 0).finally(() => dialogs.delete(name)));
-  }
-  return dialogs.get(name);
-}
-
 function notify(title, message) {
   spawn(powershellExe, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', path.join(here, 'notify.ps1'), '-Title', title, '-Message', message],
     { cwd: here, stdio: 'ignore', detached: true }).on('error', () => {}).unref();
@@ -288,7 +280,7 @@ function startLinks() {
     readControls:() => readTargetControls(path.join(stateDir, 'target-controls.json')),
     status, onChange:writeBrowserEntries,
     create:managedTargetFactory({stateDir,openTunnel:async(t,signal)=>acquireWebTunnel({directory:stateDir,id:t.tunnel.id,login:readSshLogin(stateDir,t.tunnel.id),signal,env:{...process.env,CMCP_STATE_DIR:stateDir,CMCP_SSH_ASKPASS:t.tunnel.id,SSH_ASKPASS:path.resolve(here,"../CMCP.exe"),SSH_ASKPASS_REQUIRE:"force",DISPLAY:"cmcp"}}),proxyFor, machine:machineId(stateDir), version:bridgeVersion,
-      forward, catalog: registry, askPassword, notify, log, session:sessionMode, onReplaced:sessionMode ? () => stop(4) : undefined,
+      forward, catalog: registry, askPassword:async()=>false, notify, log, session:sessionMode, onReplaced:sessionMode ? () => stop(4) : undefined,
       sshOptions:id=>({login:readSshLogin(stateDir,id),env:{...process.env,CMCP_STATE_DIR:stateDir,CMCP_SSH_ASKPASS:id,SSH_ASKPASS:path.resolve(here,'../CMCP.exe'),SSH_ASKPASS_REQUIRE:'force',DISPLAY:'cmcp'}}),
       stopStandaloneSsh:id=>stopStandaloneSsh(stateDir,id),
       onCloudcliKind:(id,kind,deviceMcp) => recordCloudcliKind(stateDir,id,kind,deviceMcp),

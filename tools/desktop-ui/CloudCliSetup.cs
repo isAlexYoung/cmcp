@@ -10,6 +10,63 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 namespace CMCP {
+    // Receives only the public stage names emitted by claudeweb-install.mjs.
+    internal sealed class DeploymentWindow : Form {
+        readonly Label heading,elapsed,detail;
+        readonly TextBox steps;
+        readonly ModernButton action;
+        readonly Stopwatch watch=Stopwatch.StartNew();
+        readonly System.Windows.Forms.Timer ticker=new System.Windows.Forms.Timer{Interval=1000};
+        readonly Palette palette;
+        bool finished;
+        internal DeploymentWindow(Palette colors,string device,bool demo){
+            palette=colors;AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(536,410);
+            Text=demo?"ClaudeWeb · 交互预览":"ClaudeWeb · 搭建进度";
+            FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
+            StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;
+            Font=UiFont.Points(10.5F);BackColor=colors.Surface;ForeColor=colors.Text;
+            heading=new Label{Text=demo?"模拟搭建 ClaudeWeb":"正在搭建 ClaudeWeb",Font=UiFont.Points(14,FontStyle.Bold),Bounds=new Rectangle(22,19,385,32)};
+            elapsed=new Label{TextAlign=ContentAlignment.MiddleRight,ForeColor=colors.Muted,Bounds=new Rectangle(410,17,101,32)};
+            var title=new Label{Text=device,UseMnemonic=false,AutoEllipsis=true,ForeColor=colors.Muted,Bounds=new Rectangle(23,55,490,24)};
+            steps=new TextBox{ReadOnly=true,Multiline=true,BorderStyle=BorderStyle.None,Font=Font,BackColor=colors.Page,ForeColor=colors.Text,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill};
+            var group=new Panel{Bounds=new Rectangle(23,87,490,184),Padding=new Padding(12),BackColor=colors.Page};
+            group.Controls.Add(steps);
+            detail=new Label{Text=demo?"仅演示安装进度，不会连接 VPS 或保存密码。":"收起后会继续搭建。请保持 CMCP 运行。",UseMnemonic=false,ForeColor=colors.Muted,Bounds=new Rectangle(23,285,490,65)};
+            action=new ModernButton{Text="收起",CenterText=true,Primary=true,Colors=colors,BackColor=colors.Surface,Bounds=new Rectangle(409,352,104,38)};
+            action.Click+=delegate{Close();};
+            Controls.AddRange(new Control[]{heading,elapsed,title,group,detail,action});
+            FormClosing+=delegate(object sender,FormClosingEventArgs e){
+                if(!finished&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();}
+            };
+            VisibleChanged+=delegate{if(Visible)ScrollToLatest();};
+            ticker.Tick+=delegate{elapsed.Text=Time();};elapsed.Text=Time();ticker.Start();
+        }
+        string Time(){return watch.Elapsed.ToString(@"mm\:ss");}
+        internal void Report(string line){
+            if(IsDisposed||finished)return;
+            steps.AppendText((steps.TextLength>0?Environment.NewLine:"")+Time()+"    "+line);
+            if(Visible)ScrollToLatest();
+        }
+        void ScrollToLatest(){
+            // Scroll after the hidden window has laid out its text box again.
+            BeginInvoke(new Action(delegate{
+                if(IsDisposed||!Visible)return;
+                steps.SelectionStart=steps.TextLength;steps.ScrollToCaret();
+            }));
+        }
+        internal void Finish(bool success,string message,bool demo=false){
+            if(IsDisposed)return;
+            watch.Stop();ticker.Stop();elapsed.Text=Time();
+            heading.Text=demo?"模拟搭建完成":success?"ClaudeWeb 已搭建完成":"搭建未完成";
+            heading.ForeColor=success?palette.Success:palette.Danger;
+            Report(heading.Text);
+            detail.Text=message;detail.ForeColor=palette.Text;action.Text="关闭";finished=true;
+            if(!Visible&&Owner!=null&&Owner.Visible)Show();
+            if(Visible)BringToFront();
+        }
+        protected override void Dispose(bool disposing){if(disposing)ticker.Dispose();base.Dispose(disposing);}
+    }
+
     // What the backend or the setup action found each device's CloudCLI to be (app/cloudcli.mjs).
     internal static class CloudCliKinds {
         internal const string SelfHosted="self-hosted",WebDesktop="webdesktop",ClaudeWeb="claudeweb";
@@ -63,9 +120,9 @@ namespace CMCP {
     internal sealed class CloudCliSetupRun {
         readonly Process process;readonly Control owner;
         internal event Action<IDictionary<string,object>> Event;
-        internal static ProcessStartInfo Info(string kit,string directory,SshLogin login,int owner,string ssh,string program,string url){
+        internal static ProcessStartInfo Info(string kit,string directory,SshLogin login,int owner,string ssh,string program,string url,bool deploy=false){
             var start=new ProcessStartInfo(Path.Combine(kit,"runtime","node.exe")){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=kit,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
-            var args=new List<string>{Path.Combine(kit,"cloudcli-setup.mjs"),"--state",directory,"--id",login.name,"--owner",owner.ToString(),"--ssh",ssh??"ssh"};
+            var args=new List<string>{Path.Combine(kit,deploy?"claudeweb-install.mjs":"cloudcli-setup.mjs"),"--state",directory,"--id",login.name,"--owner",owner.ToString(),"--ssh",ssh??"ssh"};
             if(!String.IsNullOrEmpty(url)){args.Add("--url");args.Add(url);}
             start.Arguments=String.Join(" ",args.Select(SshChannel.Quote));SshChannel.Environment(start,directory,login,program);return start;
         }

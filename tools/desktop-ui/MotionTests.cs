@@ -107,8 +107,9 @@ namespace CMCP {
                     form.CloseSettings();Settle(form);
 
                     var a=form.Cards.Values.First();var b=form.Cards.Values.Skip(1).First();
-                    string previousAddress=b.Address;form.SwitchLogin(b);
-                    check(form.Transition!=null&&b.Address!=previousAddress,"switching sign-in uses the existing fade transition with the final address already applied");Settle(form);
+                    form.SwitchLogin(b);Settle(form);
+                    string previousConnection=b.ConnectionName;form.SwitchLogin(b);
+                    check(form.Transition!=null&&b.ConnectionName!=previousConnection&&b.Address==b.Cloud.url,"switching sign-in uses the existing fade transition with the final address already applied");Settle(form);
                     check(form.Transition==null&&b.CloudActive,"the sign-in transition finishes on the selected ClaudeWeb mode");form.SwitchLogin(b);Settle(form);form.SwitchLogin(b);Settle(form);
                     form.OpenEditor(a.Target.Name);check(form.Editor!=null&&form.Transition!=null,"opening the editor plays a transition");Settle(form);
                     check(Deepest(form)==form&&!form.Editor.NameInput.Box.Focused,"opening the editor leaves its fields unfocused through the transition");

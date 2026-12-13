@@ -11,18 +11,24 @@ export function markChosen(group,value){for(const option of group.querySelectorA
 export function revealGuard(now=Date.now){let until=0;return {start(){until=now()+REVEAL_MS;},active(){return now()<until;}};}
 // Smooth discrete wheel steps without replacing a trackpad's native momentum.
 export function wheelScroll({read, write, limit, requestFrame, cancelFrame, now}) {
-  const duration=170, frameLead=16;
-  let target=0, from=0, started=0, applied=0, frame=null;
+  let target=0, applied=0, frame=null;
+  const steps=[];
   const clamp=value=>Math.max(0,Math.min(limit(),value));
-  const cancel=()=>{if(frame!==null)cancelFrame(frame);frame=null;};
+  const cancel=()=>{if(frame!==null)cancelFrame(frame);frame=null;steps.length=0;};
   function step(time) {
     frame=null;
-    if(Math.abs(read()-applied)>1)return; // Keyboard, focus, or native momentum took over.
-    target=clamp(target);
-    const progress=Math.max(0,Math.min(1,(time-started+frameLead)/duration));
-    const next=Math.round(from+(target-from)*(1-(1-progress)**3));
-    if(next!==applied){write(clamp(next));applied=read();}
-    if(progress<1&&applied!==target)frame=requestFrame(step);
+    if(Math.abs(read()-applied)>1){cancel();return;}
+    // Add the motion of each notch instead of restarting the easing curve.
+    let position=target;
+    for(let i=steps.length-1;i>=0;i--){
+      const u=Math.max(0,(time-steps[i].start+10)/180);
+      if(u>=1){steps.splice(i,1);continue;}
+      position-=steps[i].distance*(1-u*u*(3-2*u));
+    }
+    const next=clamp(Math.round(position));
+    if(next!==applied){write(next);applied=read();}
+    if(steps.length&&applied!==clamp(target))frame=requestFrame(step);
+    else cancel();
   }
   function wheel(event,pageHeight) {
     const amount=Math.abs(event.deltaY);
@@ -34,14 +40,25 @@ export function wheelScroll({read, write, limit, requestFrame, cancelFrame, now}
     const current=read();
     const delta=event.deltaY*(event.deltaMode===1?40:event.deltaMode===2?pageHeight:1);
     const pending=frame!==null&&Math.abs(current-applied)<=1;
-    target=clamp((pending?target:current)+delta);
-    if(target===current){cancel();return limit()>0;}
-    from=applied=current;
-    started=now();
+    if(!pending||Math.sign(target-current)!==Math.sign(delta)){
+      steps.length=0;target=current;
+    }
+    const goal=clamp(target+delta);
+    if(goal===current){cancel();return limit()>0;}
+    if(goal!==target)steps.push({start:now(),distance:goal-target});
+    target=goal;applied=current;
     if(frame===null)frame=requestFrame(step);
     return true;
   }
   return {wheel,cancel,active:()=>frame!==null};
+}
+// Velocity in CSS pixels per second, with the sticky header excluded.
+export function edgeScrollSpeed(y,top,bottom){
+  const band=Math.min(84,(bottom-top)/4);
+  const inset=Math.min(y-top,bottom-y);
+  if(band<=0||inset>=band)return 0;
+  const depth=1-Math.max(0,inset)/band;
+  return (y<top+band?-1:1)*(100+1280*depth*depth);
 }
 // A dropdown list opens under its field, or above it when only that fits in the window.
 export function menuPlace(field,height,viewHeight,gap=2,margin=4){const below=viewHeight-margin-field.bottom-gap,room=field.top-margin-gap,above=height>below&&room>below;return {left:field.left,width:field.width,above,top:above?Math.max(margin,field.top-gap-height):field.bottom+gap};}

@@ -130,7 +130,7 @@ test('the plan refuses other systems, foreign accounts and missing rights before
   assert.match(plan({ok:false,code:'PYTHON'}).blocker,/python3/);
   assert.match(plan(report({os:{id:'centos',pretty:'CentOS Stream 9',supported:false}})).blocker,/只支持 Ubuntu 和 Debian；这台 VPS 是 CentOS Stream 9/);
   assert.match(plan(report({python:'3.8'})).blocker,/3\.9/);
-  assert.match(plan(report({webdesktop:true})).blocker,/WebDesktop/);
+  assert.match(plan(report({webdesktop:true})).blocker,/独立版 ClaudeWeb/);
   assert.match(plan(report({chosen:undefined,instances:[]})).blocker,/没有在这台 VPS 上找到 ClaudeWeb 独立版或 CloudCLI/);
   assert.match(plan(report({me:{uid:1001,user:'deploy',home:'/home/deploy'},privilege:'sudo-password'})).blocker,/改为 ubuntu 或 root/);
   const user={me:{uid:1000,user:'ubuntu',home:'/home/ubuntu'},claude:{found:false},npm:{path:'/usr/bin/npm',prefix:'/usr',userWritable:false}};
@@ -151,7 +151,8 @@ test('the plan lists only what is missing and what CMCP will save',()=>{
   assert.equal(own.blocker,undefined);assert.equal(own.install.mode,'user');assert.equal(own.needsPassword,false);
   const ready=plan(report(),{...login,cloudcliUser:'ubuntu',cloudcliTunnel:true,sshAutoStart:true});assert.deepEqual(ready.steps,[]);assert.equal(ready.clean,true);
   const direct=plan(report(),{...login,cloudcliUser:'ubuntu',sshAutoStart:true},{hasDirectUrl:true,directUrl:'https://cli.example.com'});assert.deepEqual(direct.steps,[]);assert.equal(direct.save.cloudcliTunnel,false);assert.equal(direct.url,'https://cli.example.com');
-  const clash=plan(report({chosen:{...report().chosen,port:3000}}));assert.equal(clash.save.webPort,3002);assert.match(plan(report({chosen:{...report().chosen,port:3000}}),{...login,webTunnel:true}).blocker,/端口/);
+  const standalone=plan(report({chosen:{...report().chosen,port:3000}}),{...login,webTunnel:true});
+  assert.equal(standalone.save.cloudcliPort,3000);assert.equal(standalone.save.webPort,undefined);
 });
 
 test('setup asks once, keeps the sudo password out of arguments and confirms the result on the VPS',async t=>{

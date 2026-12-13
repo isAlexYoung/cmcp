@@ -207,7 +207,7 @@ export class TerminalLink extends EventEmitter {
           } else if (message.t === 'close') {
             this.close(message.code || 1000, message.reason || 'closed');
           } else if (message.t === 'error') {
-            this.fail(Object.assign(new Error(message.error || '云电脑兼容连接失败'),{code:options?.relayErrorCode ?? 'RELAY_START_FAILED'}));
+            this.fail(Object.assign(new Error(message.error || '云电脑兼容连接失败'),{code:message.code==='RELAY_BUSY'?'RELAY_BUSY':options?.relayErrorCode ?? 'RELAY_START_FAILED'}));
           } else {
             this.emit('message', Buffer.from(JSON.stringify(message)), false);
           }

@@ -1,6 +1,10 @@
 ﻿$ErrorActionPreference='Stop'
 $app=Split-Path $PSScriptRoot -Parent
 . (Join-Path $app 'common.ps1')
+# These fixtures exercise the previous format's storage and revision guarantees.
+# Production discovery (including exclusion of these records) is tested by cloudcli.test.ps1.
+function Get-ConnectionTargets { Get-CloudTargets }
+
 . (Join-Path $app 'manager-targets.ps1')
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('cmcp-auto-save-'+[Guid]::NewGuid().ToString('N'))
 $script:StateDir=$temp;$script:TargetsFile=Join-Path $temp 'cloudpc-targets.json';$script:StatusFile=Join-Path $temp 'link-status.json';$script:StopFlag=Join-Path $temp 'stopped.flag';$script:ErrorLog=Join-Path $temp 'error.log'

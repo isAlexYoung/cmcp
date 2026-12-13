@@ -1,5 +1,9 @@
 ﻿$ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'common.ps1')
+# These fixtures exercise the previous format's storage and revision guarantees.
+# Production discovery (including exclusion of these records) is tested by cloudcli.test.ps1.
+function Get-ConnectionTargets { Get-CloudTargets }
+
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'manager-targets.ps1')
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('cmcp-ui-targets-' + [Guid]::NewGuid().ToString('N'))
 $script:StateDir = $temp

@@ -1,4 +1,4 @@
-import {markChosen,MENU_MS,menuKey,menuPlace,pageDirection,revealGuard,turn,wheelScroll} from '/ui/motion.js';
+import {edgeScrollSpeed,markChosen,MENU_MS,menuKey,menuPlace,pageDirection,revealGuard,turn,wheelScroll} from '/ui/motion.js';
 import {updateRing,updateSchedule,updateView} from '/ui/update-state.js';
 import {createSwitchSaver} from '/ui/tool-saver.js';
 import {proxySettings} from '/ui/network-settings.js';
@@ -26,7 +26,7 @@ const english={
   '请填写有效的代理主机和 1–65535 的端口。':'Enter a valid proxy host and a port from 1 to 65535.',
   'SSH 主机指纹自动恢复失败，请检查服务器及本机 known_hosts 文件权限。':'Automatic SSH host key recovery failed. Check the server and local known_hosts file permissions.',
   '正在恢复':'Recovering',
-  '未运行':'Not running','正在重连':'Reconnecting','已断开':'Disconnected','设备':'Devices','添加设备':'Add device','编辑设备':'Edit device','设置':'Settings','通用':'General','关于':'About','返回':'Back','正在恢复':'Recovering','已连接':'Connected','已停止':'Stopped','连接中':'Connecting','连接异常':'Connection error','等待网页登录':'Waiting for browser sign-in','连接已被接管':'Connection replaced','成功连接':'Connected','未连接':'Connect','停止连接':'Disconnect','打开云电脑':'Open desktop','查看日志':'View logs','复制地址':'Copy address','编辑':'Edit','删除':'Delete','展开详情':'Expand details','收起详情':'Collapse details','连接状态':'Connection status','登录方式':'Sign-in method','网页桌面登录':'Web desktop sign-in','网页桌面自动登录':'Automatic browser sign-in','自动识别 / 旧版':'Legacy sign-in','名称 / 备注':'Name / note','网页地址':'Web address','密码':'Password','选择图片':'Choose image','恢复默认':'Reset icon','保存':'Save','添加':'Add','取消':'Cancel','记住密码并自动登录':'Remember password and sign in automatically','密码已保存在钥匙串，同一地址留空保留。':'Password is in Keychain. Leave blank to keep it for the same address.','未勾选时使用网页桌面手动登录；保存时不会提交共享密码。':'Unchecked uses manual browser sign-in. Saving never submits the shared password.','界面语言':'Language','浅色':'Light','深色':'Dark','跟随系统':'System','开机自启':'Start at login','桌面快捷方式':'Desktop shortcut','检查更新':'Check for updates','已是最新版':'Already up to date','更新':'Updates','程序文件夹':'Application folder','日志文件夹':'Log folder','暂无设备，点击右上角添加。':'No devices yet. Add one using the button above.','每台设备独立控制':'Each connection is controlled independently','已复制':'Copied','设置已保存':'Settings saved','请选择 PNG、JPEG 或 ICO 图片。':'Choose a PNG, JPEG or ICO image.','图标过大，请选择较小的图片。':'Icon is too large. Choose a smaller image.','确定删除此连接？':'Delete this connection?','输入新密码':'Enter a new password','启动连接后，进度会显示在这里。':'Connection progress appears here after starting.','正在等待连接恢复。':'Waiting for the connection to recover.','请在打开的网页桌面中完成登录。':'Complete sign-in in the shared browser page.','已连接，可以使用本机工具。':'Connected. Local tools are ready.','已停止连接。':'Connection is stopped.','操作未完成，请检查连接状态后重试。':'Action failed. Check the connection state and try again.','正在配置 Claude':'Configuring Claude','需要更新密码':'Password needs updating','显示密码':'Show password','排序':'Reorder','运行环境':'Platform','本次更新已下载并校验，正在重启程序。':'Update downloaded and verified. Restarting the app.','卸载':'Uninstall','卸载 CMCP':'Uninstall CMCP','卸载 CMCP？这会断开全部连接，尽量移除云电脑上的 Claude 配置，并删除本机的程序、设置和保存的密码。':'Uninstall CMCP? This disconnects everything, removes the Claude configuration from cloud PCs where it can, and deletes the app, its settings and saved passwords from this Mac.'
+  '未运行':'Not running','正在重连':'Reconnecting','已断开':'Disconnected','设备':'Devices','添加设备':'Add device','编辑设备':'Edit device','设置':'Settings','通用':'General','关于':'About','返回':'Back','正在恢复':'Recovering','已连接':'Connected','已停止':'Stopped','连接中':'Connecting','连接异常':'Connection error','等待网页登录':'Waiting for browser sign-in','连接已被接管':'Connection replaced','成功连接':'Connected','未连接':'Connect','停止连接':'Disconnect','打开云电脑':'Open desktop','查看日志':'View logs','复制地址':'Copy address','编辑':'Edit','删除':'Delete','展开详情':'Expand details','收起详情':'Collapse details','连接状态':'Connection status','登录方式':'Sign-in method','网页桌面登录':'Web desktop sign-in','网页桌面自动登录':'Automatic browser sign-in','自动识别 / 旧版':'Legacy sign-in','名称 / 备注':'Name / note','网页地址':'Web address','密码':'Password','选择图片':'Choose image','恢复默认':'Reset icon','保存':'Save','添加':'Add','取消':'Cancel','记住密码并自动登录':'Remember password and sign in automatically','密码已保存在钥匙串，同一地址留空保留。':'Password is in Keychain. Leave blank to keep it for the same address.','未勾选时使用网页桌面手动登录；保存时不会提交共享密码。':'Unchecked uses manual browser sign-in. Saving never submits the shared password.','界面语言':'Language','浅色':'Light','深色':'Dark','跟随系统':'System','开机自启':'Start at login','桌面快捷方式':'Desktop shortcut','检查更新':'Check for updates','已是最新版':'Already up to date','更新':'Updates','程序文件夹':'Application folder','日志文件夹':'Log folder','暂无设备，点击右上角添加。':'No devices yet. Add one using the button above.','每台设备独立控制':'Each connection is controlled independently','已复制':'Copied','设置已保存':'Settings saved','请选择 PNG、JPEG 或 ICO 图片。':'Choose a PNG, JPEG or ICO image.','图标过大，请选择较小的图片。':'Icon is too large. Choose a smaller image.','确定删除此连接？':'Delete this connection?','输入新密码':'Enter a new password','启动连接后，进度会显示在这里。':'Connection progress appears here after starting.','正在等待连接恢复。':'Waiting for the connection to recover.','请在打开的 ClaudeWeb 中完成登录。':'Complete sign-in in the shared browser page.','已连接，可以使用本机工具。':'Connected. Local tools are ready.','已停止连接。':'Connection is stopped.','操作未完成，请检查连接状态后重试。':'Action failed. Check the connection state and try again.','正在配置 Claude':'Configuring Claude','需要更新密码':'Password needs updating','显示密码':'Show password','排序':'Reorder','运行环境':'Platform','本次更新已下载并校验，正在重启程序。':'Update downloaded and verified. Restarting the app.','卸载':'Uninstall','卸载 CMCP':'Uninstall CMCP','卸载 CMCP？这会断开全部连接，尽量移除云电脑上的 Claude 配置，并删除本机的程序、设置和保存的密码。':'Uninstall CMCP? This disconnects everything, removes the Claude configuration from cloud PCs where it can, and deletes the app, its settings and saved passwords from this Mac.'
 };
 Object.assign(english,{'下载更新':'Download update','安装更新':'Install update','下载并校验后，由你确认是否安装。':'Download and verify first, then choose whether to install.','重新获取最新版本，包括已发现更新之后发布的版本。':'Fetch the latest release, including versions published after the last check.','更新已下载并校验，可稍后安装。':'Update downloaded and verified. You can install it later.','更新已下载并校验，等待安装确认':'Update verified, awaiting installation approval','当前版本仍在运行；点击“安装更新”后确认安装。':'The current version is still running. Choose Install update to confirm installation.'});
 Object.assign(english,{'网址登录':'URL sign-in','网址直连':'Direct URL','SSH 隧道':'SSH tunnel','打开对象':'Open application','连接方式':'Connection method','服务端口':'Service port','访问密码':'Access password','启用 SSH 隧道':'Enable SSH tunnel','网页桌面':'Web desktop','ClaudeWeb 尚未提供 CMCP 登录接口，请升级 VPS 上的 WebDesktop 或 ClaudeWeb。':'ClaudeWeb does not provide CMCP sign-in yet. Update WebDesktop or ClaudeWeb on the VPS.','ClaudeWeb 独立版：网页可以打开；本机工具经此设备的 SSH 后台通道连接。':'Standalone ClaudeWeb: the page can be opened; local tools connect through this device\'s SSH channel.','ClaudeWeb 独立版暂时无法访问，正在重试。':'Standalone ClaudeWeb cannot be reached right now. Retrying.','ClaudeWeb 独立版：保存的密码无法自动登录，请在网页输入密码，或在 CMCP 中修改密码。':'Standalone ClaudeWeb: the saved password could not sign in. Enter it on the page, or change it in CMCP.','ClaudeWeb 独立版：密码错误次数过多，登录暂时受限，请稍后重试。':'Standalone ClaudeWeb: too many wrong passwords; sign-in is blocked for a while. Try again later.','ClaudeWeb 登录':'ClaudeWeb sign-in','ClaudeWeb 地址':'ClaudeWeb address','打开 ClaudeWeb':'Open ClaudeWeb','手动 ClaudeWeb 登录可留空':'Optional for manual ClaudeWeb sign-in','还没有填写 ClaudeWeb 地址，请编辑设备后再连接。':'No ClaudeWeb address yet. Edit this device before connecting.','打开 ClaudeWeb 时使用的浏览器。这里只列出这台 Mac 已安装的浏览器。':'The browser used for ClaudeWeb. Only browsers installed on this Mac are listed.','保存时不登录；启动连接后使用保存的密码自动尝试一次。':'Saving does not sign in. Connecting allows one automatic sign-in attempt.'});
@@ -54,7 +54,7 @@ Object.assign(english,{
   '管理员操作（逐次授权）':'Administrator requests',
   '开启后，Claude 可申请读取内核日志或安装指定软件包。每次操作都需要在本机确认和授权。日志会返回给发起请求的连接，软件安装会修改系统。':'Let Claude request kernel logs or installation of supported packages. Every request needs local confirmation and authorization. Logs are sent to the requesting connection. Installing packages changes this system.',
 });
-const paths={market:'M4 9h16v11H4z M8 9a4 4 0 0 1 8 0',tools:'M5 19l7-7 M13.6 10.4a4.5 4.5 0 1 0 5.4-5.4l-2.5 2.5-2-.5-.5-2 2.5-2.5',link:'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1 M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1',settings:'M19.4 9.9L22.5 10.4L22.5 13.6L19.4 14.1L18.7 15.7L20.5 18.3L18.3 20.5L15.7 18.7L14.1 19.4L13.6 22.5L10.4 22.5L9.9 19.4L8.3 18.7L5.7 20.5L3.5 18.3L5.3 15.7L4.6 14.1L1.5 13.6L1.5 10.4L4.6 9.9L5.3 8.3L3.5 5.7L5.7 3.5L8.3 5.3L9.9 4.6L10.4 1.5L13.6 1.5L14.1 4.6L15.7 5.3L18.3 3.5L20.5 5.7L18.7 8.3z M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8',profile:'M4 5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M4 16a3 3 0 0 1 6 0 M13 9h6 M13 12h6 M13 16h4',sliders:'M4 7h10M18 7h2M4 17h2M10 17h10 M16 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M8 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 11v5 M12 7.5v.01',sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M19.5 12H22 M17.3 17.3l1.8 1.8 M12 19.5V22 M6.7 17.3l-1.8 1.8 M4.5 12H2 M6.7 6.7L4.9 4.9 M12 4.5V2 M17.3 6.7l1.8-1.8',moon:'M20.5 14.2A8.4 8.4 0 1 1 9.8 3.5a6.7 6.7 0 0 0 10.7 10.7z',monitor:'M3 4h18v12H3z M12 16v4 M8 20h8',back:'M19 12H5m6-6-6 6 6 6',plus:'M12 5v14M5 12h14',edit:'m4 16 11-11 4 4L8 20H4v-4 M14 6l4 4',copy:'M9 8h11v13H9z M5 17H3V3h13v2',delete:'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7m4-7v7',down:'m6 9 6 6 6-6',up:'m6 15 6-6 6 6',play:'m7 4 13 8-13 8V4z',stop:'M6 6h12v12H6z',check:'m4 12 5 5L20 6',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',terminal:'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4',swap:'M5 8h14 M15 4l4 4-4 4 M19 16H5 M9 12l-4 4 4 4'};
+const paths={logs:'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9 8h6 M9 12h6 M9 16h4',deploy:'M12 3v12 M7 10l5 5 5-5 M4 15v5h16v-5',globe:'M3 12h18 M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M12 3a4 9 0 1 0 0 18a4 9 0 1 0 0-18',market:'M4 9h16v11H4z M8 9a4 4 0 0 1 8 0',tools:'M5 19l7-7 M13.6 10.4a4.5 4.5 0 1 0 5.4-5.4l-2.5 2.5-2-.5-.5-2 2.5-2.5',link:'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1 M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1',settings:'M19.4 9.9L22.5 10.4L22.5 13.6L19.4 14.1L18.7 15.7L20.5 18.3L18.3 20.5L15.7 18.7L14.1 19.4L13.6 22.5L10.4 22.5L9.9 19.4L8.3 18.7L5.7 20.5L3.5 18.3L5.3 15.7L4.6 14.1L1.5 13.6L1.5 10.4L4.6 9.9L5.3 8.3L3.5 5.7L5.7 3.5L8.3 5.3L9.9 4.6L10.4 1.5L13.6 1.5L14.1 4.6L15.7 5.3L18.3 3.5L20.5 5.7L18.7 8.3z M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8',profile:'M4 5h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M7 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M4 16a3 3 0 0 1 6 0 M13 9h6 M13 12h6 M13 16h4',sliders:'M4 7h10M18 7h2M4 17h2M10 17h10 M16 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4 M8 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 11v5 M12 7.5v.01',sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M19.5 12H22 M17.3 17.3l1.8 1.8 M12 19.5V22 M6.7 17.3l-1.8 1.8 M4.5 12H2 M6.7 6.7L4.9 4.9 M12 4.5V2 M17.3 6.7l1.8-1.8',moon:'M20.5 14.2A8.4 8.4 0 1 1 9.8 3.5a6.7 6.7 0 0 0 10.7 10.7z',monitor:'M3 4h18v12H3z M12 16v4 M8 20h8',back:'M19 12H5m6-6-6 6 6 6',plus:'M12 5v14M5 12h14',edit:'m4 16 11-11 4 4L8 20H4v-4 M14 6l4 4',copy:'M9 8h11v13H9z M5 17H3V3h13v2',delete:'M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7m4-7v7',down:'m6 9 6 6 6-6',up:'m6 15 6-6 6 6',play:'m7 4 13 8-13 8V4z',stop:'M6 6h12v12H6z',check:'m4 12 5 5L20 6',eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',terminal:'M3 5h18v14H3z M7 9l3 3-3 3 M13 15h4',swap:'M5 8h14 M15 4l4 4-4 4 M19 16H5 M9 12l-4 4 4 4'};
 function el(tag,classes,text){const node=document.createElement(tag);if(classes)node.className=classes;if(text!==undefined)node.textContent=text;return node;}
 function glyph(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',paths[name]||paths.monitor);svg.append(p);return svg;}
 function button(text,action,{icon,classes='',title}={}){const b=el('button',classes);b.type='button';b.title=t(title||text);b.setAttribute('aria-label',t(title||text));if(icon)b.append(glyph(icon));if(text){if(icon)b.append(document.createTextNode(' '));b.append(document.createTextNode(t(text)));}b.addEventListener('click',event=>{event.stopPropagation();Promise.resolve(action(event)).catch(error=>toast(error.message));});return b;}
@@ -144,9 +144,9 @@ function progress(target){
       return parts.map(part=>part.map(value=>channelText[value]).join(': ')).join(' · ');
     }
   }
-  return t(target.state==='connected'?'已连接，可以使用本机工具。':target.state==='waiting-login'?'请在打开的网页桌面中完成登录。':!target.enabled?'已停止连接。':'正在等待连接恢复。');
+  return t(target.state==='connected'?'已连接，可以使用本机工具。':target.state==='waiting-login'?'请在打开的 ClaudeWeb 中完成登录。':!target.enabled?'已停止连接。':'正在等待连接恢复。');
 }
-async function connect(target){target=connectionFor(target);if(!target.url)return toast(target.route==='ssh'?'还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。':usesCloudcli(target)?'还没有填写 ClaudeWeb 地址，请编辑设备后再连接。':'还没有填写网页桌面地址，请编辑设备后再连接。');if(busy.has(target.id)&&!target.enabled)return;busy.add(target.id);selected=target.id;render();const opening=[...root.querySelectorAll('.card')].find(node=>node.dataset.id===target.id);if(opening&&!expanded.has(target.id)){void opening.offsetHeight;setExpanded(opening,true);}try{if(target.enabled){await api('targets/stop',{id:target.id});}else{await api('targets/start',{id:target.id});await refresh();const value=await api('targets/open',{id:target.id});if(!value.opened)await native('open',{url:value.url});}}finally{busy.delete(target.id);await refresh();}}
+async function connect(target){target=connectionFor(target);if(!target.url)return toast(target.route==='ssh'?'还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。':'还没有填写 ClaudeWeb 地址，请编辑设备后再连接。');if(busy.has(target.id)&&!target.enabled)return;busy.add(target.id);selected=target.id;render();const opening=[...root.querySelectorAll('.card')].find(node=>node.dataset.id===target.id);if(opening&&!expanded.has(target.id)){void opening.offsetHeight;setExpanded(opening,true);}try{if(target.enabled){await api('targets/stop',{id:target.id});}else{await api('targets/start',{id:target.id});await refresh();const value=await api('targets/open',{id:target.id});if(!value.opened)await native('open',{url:value.url});}}finally{busy.delete(target.id);await refresh();}}
 function clientState(target,running){if(!target.enabled)return '已断开';if(['connected','configuring','config-error'].includes(target.state))return running?'已连接':'未运行';if(['recovering','unstable','connecting','offline','waiting-login'].includes(target.state))return running?'正在重连':'未运行';return '已断开';}
 function sshStateName(value){return ({ready:'已连接',failed:'连接异常',recovering:'正在恢复',connecting:'连接中'})[value]||'已停止';}
 function usesCloudcli(target){return target.loginMode==='cloudcli';}
@@ -154,22 +154,42 @@ function connectionFor(target){if(target.route==='ssh'&&!usesSsh(target))return 
 function usesSsh(target){return target.loginMode?target.loginMode==='ssh':!!target.ssh?.active;}
 function activeSsh(target){return usesSsh(target)?target.ssh||{address:'',command:'',missing:true}:null;}
 async function openTerminal(target){if(!target.ssh)return toast('还没有填写 SSH 信息，请编辑设备后再连接。');selected=target.id;await api('targets/terminal',{id:target.id});toast('已打开终端');}
-async function switchLogin(target,mode){selected=target.id;await api('targets/login',{id:target.id,mode:mode|| (usesCloudcli(target)?'ssh':usesSsh(target)?'web':'cloudcli')});await refresh();const identity=[...root.querySelectorAll('.card')].find(node=>node.dataset.id===target.id)?.querySelector('.identity');if(identity&&!matchMedia('(prefers-reduced-motion: reduce)').matches){reveal.start();identity.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.2,.7,.2,1)'});}}
+async function switchLogin(target,mode){selected=target.id;await api('targets/login',{id:target.id,mode:mode|| (usesCloudcli(target)?'ssh':'cloudcli')});await refresh();const identity=[...root.querySelectorAll('.card')].find(node=>node.dataset.id===target.id)?.querySelector('.identity');if(identity&&!matchMedia('(prefers-reduced-motion: reduce)').matches){reveal.start();identity.animate([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'cubic-bezier(.2,.7,.2,1)'});}}
 // A CloudCLI installed without WebDesktop: its tools go through the device's SSH channel.
 function selfHostedCloudcli(target){return usesCloudcli(target)&&['self-hosted','claudeweb'].includes(target.cloudcliKind);}
 function setupOffered(target){return usesCloudcli(target)&&target.cloudcliKind!=='webdesktop'&&(!!target.ssh||['self-hosted','claudeweb'].includes(target.cloudcliKind));}
 let setupDialog=null;
 function closeSetup(){setupDialog?.remove();setupDialog=null;}
 // One dialog for the whole run. It lives outside #app, so the list refresh never replaces it.
-async function setupCloudcli(target){
+async function setupCloudcli(target,installing=false){
+  if(installing){
+    if(!target.ssh){openEditor(data.targets.find(d=>d.id===target.id)||target,'ssh');return;}
+    const text=t('通过 SSH 搭建 ClaudeWeb 并保存登录密码？首次安装会更改系统设置，包括禁用 IPv6。')+'\n'+target.ssh.address+
+      (target.ssh.bindDomain?'\nCloudflare · '+target.ssh.domain:'\nSSH · 127.0.0.1:3001');
+    if(!await native('confirm',{text}))return;
+  }
+  const title=installing?'搭建 ClaudeWeb':'初始化／修复 ClaudeWeb 连接';
   if(!target.ssh){toast((target.cloudcliKind==='claudeweb'?'ClaudeWeb 独立版':'自行安装的 CloudCLI ')+'需要 SSH 信息：本机工具经此设备的 SSH 后台通道连接，请在“SSH 登录”中填写。');openEditor(data.targets.find(d=>d.id===target.id)||target,'ssh');return;}
-  closeSetup();const overlay=el('div','modal'),panel=el('div','modal-panel');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label',t('初始化／修复 ClaudeWeb 连接'));overlay.append(panel);document.body.append(overlay);setupDialog=overlay;
-  const show=(...nodes)=>{panel.replaceChildren(el('h3','',t('初始化／修复 ClaudeWeb 连接')),...nodes);};
+  closeSetup();const overlay=el('div','modal'),panel=el('div','modal-panel');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label',t(title));overlay.append(panel);document.body.append(overlay);setupDialog=overlay;
+  const show=(...nodes)=>{panel.replaceChildren(el('h3','',t(title)),...nodes);};
   const list=items=>{const ul=el('ul','modal-list');for(const item of items)ul.append(el('li','',item));return ul;};
-  const finish=result=>{const actions=el('div','modal-actions');actions.append(button('关闭',closeSetup));if(result.ok)actions.append(button('打开 ClaudeWeb',async()=>{closeSetup();const current=connectionFor(data.targets.find(d=>d.id===target.id)||target);try{if(!current.enabled){await api('targets/start',{id:target.id});await refresh();}const value=await api('targets/open',{id:target.id});if(!value.opened)await native('open',{url:value.url});}catch(error){toast(error.message);}},{classes:'primary',icon:'monitor'}));show(el('p',result.ok?'':'danger',result.message),...(result.summary?.length?[list(result.summary)]:[]),actions);refresh();};
-  const poll=async()=>{while(setupDialog===overlay){const view=await api('targets/cloudcli-setup/status',{id:target.id}).catch(()=>null);if(!view)return;if(view.phase==='done')return finish(view.result||{ok:false,message:'初始化未完成'});show(el('p','muted',view.progress||t('正在处理…')));await new Promise(r=>setTimeout(r,800));}};
-  show(el('p','muted',t('正在通过 SSH 检查 VPS（只读）…')));
-  let view;try{view=await api('targets/cloudcli-setup',{id:target.id});}catch(error){return finish({ok:false,message:error.message});}
+  const log=el('div','deploy-log'),clock=el('p','muted');
+  log.setAttribute('role','log');
+  const stamp=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,'0')).join(':');
+  function updateLog(view){
+    if(!installing||!view.steps)return;
+    clock.textContent=stamp(view.elapsed)+'  ·  '+(target.label||target.ssh.address);
+    const follow=log.scrollHeight-log.scrollTop-log.clientHeight<8;
+    for(const step of view.steps.slice(log.childElementCount)){
+      log.append(el('div','',stamp(step.elapsed)+'    '+step.message));
+    }
+    if(follow)log.scrollTop=log.scrollHeight;
+  }
+  const finish=result=>{const actions=el('div','modal-actions');actions.append(button('关闭',closeSetup));if(result.ok)actions.append(button('打开 ClaudeWeb',async()=>{closeSetup();const current=connectionFor(data.targets.find(d=>d.id===target.id)||target);try{if(!current.enabled){await api('targets/start',{id:target.id});await refresh();}const value=await api('targets/open',{id:target.id});if(!value.opened)await native('open',{url:value.url});}catch(error){toast(error.message);}},{classes:'primary',icon:'monitor'}));show(el('p',result.ok?'':'danger',result.message),...(result.summary?.length?[list(result.summary)]:[]),...(log.childElementCount?[clock,log]:[]),actions);refresh();};
+  const poll=async()=>{while(setupDialog===overlay){const view=await api('targets/cloudcli-setup/status',{id:target.id}).catch(()=>null);if(!view)return finish({ok:false,message:t("连接中断，请检查搭建结果。")});if(installing&&!log.isConnected)show(clock,log);updateLog(view);if(view.phase==='done')return finish(view.result||{ok:false,message:'初始化未完成'});if(!installing)show(el('p','muted',view.progress||t('正在处理…')));await new Promise(r=>setTimeout(r,800));}};
+  show(el('p','muted',t(installing?'正在通过 SSH 搭建 ClaudeWeb…':'正在通过 SSH 检查 VPS（只读）…')));
+  let view;try{view=await api(installing?'targets/install':'targets/cloudcli-setup',{id:target.id});}catch(error){return finish({ok:false,message:error.message});}
+  updateLog(view);
   if(view.phase==='done')return finish(view.result);
   if(view.phase!=='confirm')return poll();
   const plan=view.plan,nodes=[el('p','muted',t('检查结果')),list(plan.summary)];let password=null;
@@ -178,13 +198,118 @@ async function setupCloudcli(target){
   const actions=el('div','modal-actions'),go=button(plan.steps.length?'确认修改':'继续',async()=>{const value=password?password.value:undefined;if(password)password.value='';go.disabled=true;try{await api('targets/cloudcli-setup/answer',{id:target.id,ok:true,...value!==undefined?{password:value}:{}});}catch(error){return finish({ok:false,message:error.message});}poll();},{classes:'primary'});
   actions.append(button('取消',async()=>{await api('targets/cloudcli-setup/answer',{id:target.id,ok:false}).catch(()=>{});closeSetup();refresh();}),go);nodes.push(actions);show(...nodes);(password||go).focus();
 }
-function details(target){const wrap=el('div','detail-wrap'),box=el('div','detail'),ssh=activeSsh(target);const rows=ssh?[['SSH 地址',ssh.address],['登录方式',ssh.missing?'SSH':'SSH · '+t(ssh.method==='key'?'公钥':'密码')]]:[['连接状态',t(stateName(target))],['登录方式',t(target.authMode==='cloudcli'?'ClaudeWeb 登录':target.authMode==='shared-browser'?(target.autoLogin?'网页桌面自动登录':'网页桌面登录'):'自动识别 / 旧版')]];if(!ssh&&target.clients)rows.push(['Claude Desktop',t(clientState(target,target.clients.desktop))],['CLI',t(clientState(target,target.clients.cli))]);const selfHosted=!ssh&&selfHostedCloudcli(target);if(selfHosted&&target.sshState)rows.push(['本机工具通道',target.ssh?t(sshStateName(target.sshState)):t('需要 SSH 信息')]);for(const [label,value]of rows){const row=el('div','data-row');row.append(el('span','muted',t(label)),el('span','',value));box.append(row);}box.append(el('p','progress muted',ssh?t('点击“打开终端”，用设置里选定的终端连接这台设备。SSH 不经过 MCP 连接。')+(target.url&&target.enabled?' '+t('网页桌面连接')+'：'+t(stateName(target)):''):progress(target)));const actions=el('div','detail-actions');actions.append(ssh?button('打开终端',()=>openTerminal(target),{icon:'terminal'}):button(usesCloudcli(target)?'打开 ClaudeWeb':'打开云电脑',async()=>{if(!target.url)return toast(target.route==='ssh'?'还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。':usesCloudcli(target)?'还没有填写 ClaudeWeb 地址，请编辑设备后再连接。':'还没有填写网页桌面地址，请编辑设备后再连接。');const value=await api('targets/open',{id:target.id});if(!value.opened)await native('open',{url:value.url});},{icon:'monitor'}),button('停止连接',async()=>{if(ssh){const result=await api('targets/ssh-stop',{id:target.id});toast(result.closedTerminals?'SSH 通道已停止，终端窗口已关闭。':'SSH 通道已停止；已打开的终端窗口不受影响。');}else await api('targets/stop',{id:target.id});await refresh();},{icon:'stop',classes:'danger'}),button('查看日志',()=>native('logs')));actions.children[1].disabled=ssh?!target.sshState:!target.enabled;actions.children[2].hidden=!target.url;if(!ssh&&setupOffered(target)){const setup=button('初始化／修复 ClaudeWeb 连接',()=>setupCloudcli(target),{icon:'settings',classes:'soft setup-action',title:'通过 SSH 检查 VPS，只补上缺少的 Claude CLI 和 MCP 条目'});setup.disabled=['checking','confirm','running'].includes(target.setup);actions.append(setup);}box.append(actions);wrap.append(box);return wrap;}
+function details(target){const wrap=el('div','detail-wrap'),box=el('div','detail'),ssh=activeSsh(target);const rows=ssh?[['SSH 地址',ssh.address],['登录方式',ssh.missing?'SSH':'SSH · '+t(ssh.method==='key'?'公钥':'密码')]]:[['连接状态',t(stateName(target))],['登录方式',t('ClaudeWeb 登录')]];if(!ssh&&target.clients)rows.push(['Claude Desktop',t(clientState(target,target.clients.desktop))],['CLI',t(clientState(target,target.clients.cli))]);const selfHosted=!ssh&&selfHostedCloudcli(target);if(selfHosted&&target.sshState)rows.push(['本机工具通道',target.ssh?t(sshStateName(target.sshState)):t('需要 SSH 信息')]);for(const [label,value]of rows){const row=el('div','data-row');row.append(el('span','muted',t(label)),el('span','',value));box.append(row);}box.append(el('p','progress muted',ssh?t('点击“打开终端”，用设置里选定的终端连接这台设备。SSH 不经过 MCP 连接。')+(target.url&&target.enabled?' '+t('ClaudeWeb 连接')+'：'+t(stateName(target)):''):progress(target)));const actions=el('div','detail-actions');actions.append(ssh?button('打开终端',()=>openTerminal(target),{icon:'terminal'}):button('打开 ClaudeWeb',async()=>{if(!target.url)return toast(target.route==='ssh'?'还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。':'还没有填写 ClaudeWeb 地址，请编辑设备后再连接。');const value=await api('targets/open',{id:target.id});if(!value.opened)await native('open',{url:value.url});},{icon:'globe'}),button('停止连接',async()=>{if(ssh){const result=await api('targets/ssh-stop',{id:target.id});toast(result.closedTerminals?'SSH 通道已停止，终端窗口已关闭。':'SSH 通道已停止；已打开的终端窗口不受影响。');}else await api('targets/stop',{id:target.id});await refresh();},{icon:'stop',classes:'danger'}),button('查看日志',()=>native('logs'),{icon:'logs'}));actions.children[1].disabled=ssh?!target.sshState:!target.enabled;
+  const deploy=button('点击搭建 ClaudeWeb',()=>setupCloudcli(target,true),{icon:'deploy'});
+  deploy.disabled=['checking','confirm','running'].includes(target.setup);
+  actions.append(deploy);if(!ssh&&setupOffered(target)){const setup=button('初始化／修复 ClaudeWeb 连接',()=>setupCloudcli(target),{icon:'settings',classes:'soft setup-action',title:'通过 SSH 检查 VPS，只补上缺少的 Claude CLI 和 MCP 条目'});setup.disabled=['checking','confirm','running'].includes(target.setup);actions.append(setup);}box.append(actions);wrap.append(box);return wrap;}
 function setExpanded(node,value){value?expanded.add(node.dataset.id):expanded.delete(node.dataset.id);reveal.start();node.classList.toggle('expanded',value);node.querySelector('.card-head').setAttribute('aria-expanded',String(value));const arrow=node.querySelector('.card-tail').lastChild,label=t(value?'收起详情':'展开详情');arrow.replaceChildren(glyph(value?'up':'down'));arrow.title=label;arrow.setAttribute('aria-label',label);}
 function card(target){const device=target;target=connectionFor(target);const card=el('section','card'+(selected===target.id?' selected':'')+(expanded.has(target.id)?' expanded':''));card.dataset.id=target.id;cardViews.set(card,cardView(device));const head=el('div','card-head');head.tabIndex=0;head.setAttribute('role','button');head.setAttribute('aria-expanded',String(expanded.has(target.id)));const toggle=()=>{selected=target.id;for(const node of root.querySelectorAll('.card'))node.classList.toggle('selected',node===card);setExpanded(card,!expanded.has(target.id));};head.addEventListener('click',event=>{if(!event.target.closest('button,.grip,.select-field'))toggle();});head.addEventListener('keydown',event=>{if(event.target===head&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggle();}});
-  const grip=el('span','grip','⠿');grip.draggable=true;grip.title=t('排序');grip.addEventListener('dragstart',event=>{dragId=target.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',target.id);card.classList.add('dragging');});grip.addEventListener('dragend',()=>{dragId=null;card.classList.remove('dragging');});const badge=icon(target.icon);badge.classList.add('device-note');if(target.note){badge.dataset.tooltip=target.note;badge.tabIndex=0;badge.setAttribute('aria-label',t('备注'));}head.append(grip,badge);const identity=el('div','identity'+(target.hideAddress?' address-hidden':''));const ssh=activeSsh(target);identity.append(el('strong','',target.hideAddress&&target.customLabel===false?t('未命名设备'):target.label));if(!target.hideAddress)identity.append(el('span','url',ssh||target.route==='ssh'?target.ssh?.host||'':target.url));head.append(identity);
-  const tail=el('div','card-tail'),actions=el('div','actions'),label=el('span','state-label '+((ssh?target.sshState==='ready':target.state==='connected'&&target.enabled)?'connected':''),(ssh?'Terminal':usesCloudcli(target)?'ClaudeWeb':'WebDesktop')+' · '+t(ssh?sshStateName(target.sshState):stateName(target)));let connectText=target.enabled?(['recovering','unstable'].includes(target.state)?'正在恢复':target.state==='connected'?'成功连接':'连接中'):'未连接';const connectButton=ssh?button('打开终端',()=>openTerminal(target),{icon:'terminal',classes:'connect soft',title:'用设置里选定的终端连接这台设备'}):button(connectText,()=>connect(target),{icon:target.enabled?(target.state==='connected'?'check':'stop'):'play',classes:'connect '+(target.enabled&&target.state==='connected'?'primary':'soft'),title:target.enabled?'停止连接':'未连接'});const appField=dropdown('打开对象',[['web','WebDesktop'],['cloudcli','ClaudeWeb'],...(ssh||target.route==='ssh'?[['ssh','Terminal']]:[])],usesSsh(target)?'ssh':usesCloudcli(target)?'cloudcli':'web',value=>switchLogin(device,value)),routeField=dropdown('连接方式',[['url',t('网址直连')],['ssh',ssh?'SSH':t('SSH 隧道')]],usesSsh(target)||target.route==='ssh'?'ssh':'url',async value=>{await api('targets/route',{id:target.id,route:value});await refresh();});appField.classList.add('card-app-choice');routeField.classList.add('card-route-choice');appField.querySelector('.select-box').dataset.focusKey=target.id+':app';routeField.querySelector('.select-box').dataset.focusKey=target.id+':route';actions.append(appField,routeField,connectButton,button('',()=>openEditor(device),{icon:'edit',classes:'icon-button',title:'编辑'}),button('',async()=>{const text=ssh||target.route==='ssh'?target.ssh?.host:target.url;if(!text)return;await native('copy',{text});toast('已复制');},{icon:'copy',classes:'icon-button',title:ssh?'复制 IP':'复制地址'}),button('',async()=>{const result=await native('confirm',{text:t('确定删除此连接？')});if(result){await api('targets/delete',{id:target.id});expanded.delete(target.id);await refresh();}},{icon:'delete',classes:'icon-button danger',title:'删除'}));tail.append(label,actions,button('',toggle,{icon:expanded.has(target.id)?'up':'down',classes:'icon-button',title:expanded.has(target.id)?'收起详情':'展开详情'}));head.append(tail);card.append(head);const accordion=el('div','accordion'),inner=el('div');inner.append(details(target));accordion.append(inner);card.append(accordion);
+  const grip=el('span','grip','⠿');grip.title=t('排序');grip.addEventListener('pointerdown',event=>startSort(event,card));const badge=icon(target.icon);badge.classList.add('device-note');if(target.note){badge.dataset.tooltip=target.note;badge.tabIndex=0;badge.setAttribute('aria-label',t('备注'));}head.append(grip,badge);const identity=el('div','identity'+(target.hideAddress?' address-hidden':''));const ssh=activeSsh(target);identity.append(el('strong','',target.hideAddress&&target.customLabel===false?t('未命名设备'):target.label));if(!target.hideAddress)identity.append(el('span','url',ssh||target.route==='ssh'?target.ssh?.host||'':target.url));head.append(identity);
+  const tail=el('div','card-tail'),actions=el('div','actions'),label=el('span','state-label '+((ssh?target.sshState==='ready':target.state==='connected'&&target.enabled)?'connected':''),(ssh?'Terminal':'ClaudeWeb')+' · '+t(ssh?sshStateName(target.sshState):stateName(target)));let connectText=target.enabled?(['recovering','unstable'].includes(target.state)?'正在恢复':target.state==='connected'?'成功连接':'连接中'):'未连接';const connectButton=ssh?button('打开终端',()=>openTerminal(target),{icon:'terminal',classes:'connect soft',title:'用设置里选定的终端连接这台设备'}):button(connectText,()=>connect(target),{icon:target.enabled?(target.state==='connected'?'check':'stop'):'play',classes:'connect '+(target.enabled&&target.state==='connected'?'primary':'soft'),title:target.enabled?'停止连接':'未连接'});const appField=dropdown('打开对象',[['cloudcli','ClaudeWeb'],...(ssh||target.route==='ssh'?[['ssh','Terminal']]:[])],usesSsh(target)?'ssh':usesCloudcli(target)?'cloudcli':'web',value=>switchLogin(device,value)),routeField=dropdown('连接方式',[['url',t('网址直连')],['ssh',ssh?'SSH':t('SSH 隧道')]],usesSsh(target)||target.route==='ssh'?'ssh':'url',async value=>{await api('targets/route',{id:target.id,route:value});await refresh();});appField.classList.add('card-app-choice');routeField.classList.add('card-route-choice');appField.querySelector('.select-box').dataset.focusKey=target.id+':app';routeField.querySelector('.select-box').dataset.focusKey=target.id+':route';actions.append(appField,routeField,connectButton,button('',()=>openEditor(device),{icon:'edit',classes:'icon-button',title:'编辑'}),button('',async()=>{const text=ssh||target.route==='ssh'?target.ssh?.host:target.url;if(!text)return;await native('copy',{text});toast('已复制');},{icon:'copy',classes:'icon-button',title:ssh?'复制 IP':'复制地址'}),button('',async()=>{const result=await native('confirm',{text:t('确定删除此连接？')});if(result){await api('targets/delete',{id:target.id});expanded.delete(target.id);await refresh();}},{icon:'delete',classes:'icon-button danger',title:'删除'}));tail.append(label,actions,button('',toggle,{icon:expanded.has(target.id)?'up':'down',classes:'icon-button',title:expanded.has(target.id)?'收起详情':'展开详情'}));head.append(tail);card.append(head);const accordion=el('div','accordion'),inner=el('div');inner.append(details(target));accordion.append(inner);card.append(accordion);
   head.dataset.focusKey=target.id;for(const [index,node]of [...card.querySelectorAll('button')].entries())node.dataset.focusKey=target.id+':'+index;
-  card.addEventListener('dragover',event=>{if(dragId&&dragId!==target.id){event.preventDefault();event.dataTransfer.dropEffect='move';}});card.addEventListener('drop',async event=>{event.preventDefault();if(!dragId||dragId===target.id)return;const old=new Map([...root.querySelectorAll('.card')].map(c=>[c.dataset.id,c.getBoundingClientRect().top]));const ids=data.targets.map(t=>t.id),from=ids.indexOf(dragId),to=ids.indexOf(target.id);ids.splice(to,0,ids.splice(from,1)[0]);dragId=null;data.targets=ids.map(id=>data.targets.find(t=>t.id===id));render();for(const c of root.querySelectorAll('.card')){const delta=old.get(c.dataset.id)-c.getBoundingClientRect().top;if(Number.isFinite(delta)&&!matchMedia('(prefers-reduced-motion: reduce)').matches)c.animate([{transform:`translateY(${delta}px)`},{transform:'translateY(0)'}],{duration:190,easing:'ease-out'});}try{await api('targets/order',{ids});}catch(e){toast(e.message);await refresh();}});return card;}
+  return card;
+}
+
+let cancelSort;
+function startSort(event,card){
+  if(event.button!==0||!event.isPrimary||dragId)return;
+  event.preventDefault();
+  deviceScroll.cancel();
+  const grip=event.currentTarget,id=event.pointerId,start=event.clientY;
+  grip.setPointerCapture(id);
+  dragId=card.dataset.id;
+  const others=[...card.parentNode.children].filter(node=>node!==card);
+  const header=root.querySelector('header');
+  let y=start,frame=null,last=0,remainder=0,marker=null,active=false;
+  function slot(){
+    return others.find(node=>{
+      const bounds=node.getBoundingClientRect();
+      return y<bounds.top+bounds.height/2;
+    });
+  }
+  function tick(time){
+    frame=null;
+    if(!card.isConnected||!grip.hasPointerCapture(id)){finish(false);return;}
+    const speed=edgeScrollSpeed(y,header?.getBoundingClientRect().bottom||0,window.innerHeight);
+    if(speed){
+      remainder+=speed*Math.min(50,time-last)/1000;
+      const distance=Math.trunc(remainder);remainder-=distance;
+      if(distance)window.scrollBy(0,distance);
+    }
+    last=time;
+    const before=slot(),next=before||others.at(-1);
+    const side=before?'drop-before':'drop-after';
+    if(next!==marker||!marker?.classList.contains(side)){
+      marker?.classList.remove('drop-before','drop-after');
+      marker=next;marker?.classList.add(side);
+    }
+    if(speed)frame=requestAnimationFrame(tick);
+  }
+  function queue(){
+    if(active&&frame===null){last=performance.now();frame=requestAnimationFrame(tick);}
+  }
+  function move(e){
+    if(e.pointerId!==id)return;
+    if(e.pointerType==='mouse'&&!(e.buttons&1)){finish(true);return;}
+    y=e.clientY;
+    if(!active&&Math.abs(y-start)>=4){
+      active=true;card.classList.add('dragging');
+    }
+    queue();
+  }
+  function up(e){if(e.pointerId===id){y=e.clientY;finish(true);}}
+  function escape(e){if(e.key==='Escape')finish(false);}
+  function cancel(){finish(false);}
+  function finish(commit){
+    if(cancelSort!==cancel)return;
+    deviceScroll.cancel();
+    if(frame!==null)cancelAnimationFrame(frame);
+    grip.removeEventListener('pointermove',move);
+    grip.removeEventListener('pointerup',up);
+    grip.removeEventListener('lostpointercapture',cancel);
+    grip.removeEventListener('pointercancel',cancel);
+    window.removeEventListener('keydown',escape);
+    window.removeEventListener('blur',cancel);
+    window.removeEventListener('scroll',queue);
+    if(grip.hasPointerCapture(id))grip.releasePointerCapture(id);
+    card.classList.remove('dragging');
+    marker?.classList.remove('drop-before','drop-after');
+    dragId=cancelSort=null;
+    if(active&&commit&&card.isConnected)saveSort(card,slot());
+    postponeHomeSync();
+  }
+  cancelSort=cancel;
+  grip.addEventListener('pointermove',move);
+  grip.addEventListener('pointerup',up);
+  grip.addEventListener('pointercancel',cancel);
+  grip.addEventListener('lostpointercapture',cancel);
+  window.addEventListener('keydown',escape);
+  window.addEventListener('blur',cancel);
+  window.addEventListener('scroll',queue,{passive:true});
+}
+async function saveSort(card,before){
+  if(card.nextElementSibling===before||(!before&&!card.nextElementSibling))return;
+  const targets=data.targets.slice(),from=targets.findIndex(t=>t.id===card.dataset.id);
+  if(from<0)return;
+  const [moving]=targets.splice(from,1);
+  const to=before?targets.findIndex(t=>t.id===before.dataset.id):targets.length;
+  if(to<0)return;
+  targets.splice(to,0,moving);
+  const old=new Map([...card.parentNode.children].map(c=>[c,c.getBoundingClientRect().top]));
+  data.targets=targets;
+  const scroll=window.scrollY;
+  card.parentNode.insertBefore(card,before||null);
+  window.scrollTo(0,scroll);
+  renderedView=listView();
+  if(!reducedMotion.matches)for(const [c,top] of old){
+    const bounds=c.getBoundingClientRect(),delta=top-bounds.top;
+    if(delta&&bounds.bottom>0&&bounds.top<window.innerHeight&&Math.abs(delta)<window.innerHeight)
+      c.animate([{transform:'translateY('+delta+'px)'},{transform:'translateY(0)'}],{duration:160,easing:'ease-out'});
+  }
+  ++refreshRequest;
+  try{await api('targets/order',{ids:targets.map(t=>t.id)});}
+  catch(e){toast(e.message);await refresh();}
+}
 function cardView(target){return JSON.stringify(target,(key,value)=>key==='at'?undefined:value);}
 function fillHeading(heading){
   const connected=data.targets.filter(t=>t.sshState==='ready'||t.cloudcli?.enabled&&t.cloudcli.state==='connected'||t.enabled&&t.state==='connected').length;
@@ -229,7 +354,7 @@ function postponeHomeSync(){
   scrollIdle=setTimeout(()=>{scrollIdle=0;syncHomeWhenIdle();},130);
 }
 window.addEventListener('wheel',event=>{
-  if(page!=='home'||dragId||reducedMotion.matches||document.querySelector('.modal')||event.defaultPrevented||!event.cancelable)return;
+  if(page!=='home'||reducedMotion.matches||document.querySelector('.modal')||event.defaultPrevented||!event.cancelable)return;
   if(deviceScroll.wheel(event,document.documentElement.clientHeight)){
     event.preventDefault();
     postponeHomeSync();
@@ -238,12 +363,28 @@ window.addEventListener('wheel',event=>{
 window.addEventListener('scroll',()=>{if(page==='home')postponeHomeSync();},{passive:true});
 reducedMotion.addEventListener('change',()=>deviceScroll.cancel());
 const editorTabs={general:['常规','profile'],web:['网址登录','monitor'],ssh:['SSH 登录','terminal']};
-function openEditor(target,category='general'){const ssh=target?.ssh;editor={id:target?.id||'',label:target?.label||'',note:target?.note||'',hideAddress:target?.hideAddress===true,url:target?.url||'',password:'',autoLogin:target?.autoLogin||false,icon:target?.icon||'',hasSavedPassword:target?.hasSavedPassword||false,category,cloudUrl:target?.cloudcli?.url||'',cloudPassword:'',cloudAutoLogin:target?.cloudcli?.autoLogin===true,cloudHasSavedPassword:target?.cloudcli?.hasSavedPassword===true,host:ssh?.host||'',port:String(ssh?.port||22),username:ssh?.username||'',method:ssh?.method||'password',keyPath:ssh?.keyPath||'',secret:'',saved:ssh||null,forgetSecret:false,preferSsh:!!target&&usesSsh(target),webTunnel:ssh?.webTunnel===true,cloudcliTunnel:ssh?.cloudcliTunnel===true,webPort:String(ssh?.webPort??3000),cloudcliPort:String(ssh?.cloudcliPort??3001),webTunnelPassword:'',cloudcliTunnelPassword:'',webTunnelAuto:ssh?.webAutoLogin===true,cloudcliTunnelAuto:ssh?.cloudcliAutoLogin===true,dualConnection:ssh?.dualConnection===true};go('editor');}
+function openEditor(target,category='general'){const ssh=target?.ssh;editor={id:target?.id||'',label:target?.label||'',note:target?.note||'',hideAddress:target?.hideAddress===true,icon:target?.icon||'',category,cloudUrl:target?.cloudcli?.url||'',cloudPassword:'',cloudAutoLogin:target?.cloudcli?.autoLogin===true,cloudHasSavedPassword:target?.cloudcli?.hasSavedPassword===true,host:ssh?.host||'',port:String(ssh?.port||22),username:ssh?.username||'',method:ssh?.method||'password',keyPath:ssh?.keyPath||'',secret:'',saved:ssh||null,domain:ssh?.domain||'',zoneId:ssh?.zoneId||'',accountId:ssh?.accountId||'',token:'',bindDomain:ssh?.bindDomain===true,forgetSecret:false,preferSsh:!!target&&usesSsh(target),cloudcliTunnel:ssh?.cloudcliTunnel===true,cloudcliPort:String(ssh?.cloudcliPort??3001),cloudcliTunnelPassword:'',cloudcliTunnelAuto:ssh?.cloudcliAutoLogin===true,dualConnection:ssh?.dualConnection===true};go('editor');}
 const editorHasCloud=()=>editor.cloudUrl.trim()!=='';
-const editorHasWeb=()=>editor.url.trim()!=='',editorHasSsh=()=>!!(editor.host.trim()||editor.username.trim()||(editor.method==='key'&&editor.keyPath.trim()));
+const editorHasSsh=()=>!!(editor.host.trim()||editor.username.trim()||(editor.method==='key'&&editor.keyPath.trim()));
 // A saved secret is kept only for the same server, user and method; the backend decides the same way.
 function secretKept(){const s=editor.saved;return !!s?.hasSecret&&!editor.forgetSecret&&s.method===editor.method&&s.host.toLowerCase()===editor.host.trim().toLowerCase()&&s.username===editor.username.trim()&&(s.method!=='key'||s.keyPath===editor.keyPath.trim());}
-function editorMarks(){for(const [value,has]of [['web',editorHasWeb()||editorHasCloud()],['ssh',editorHasSsh()]]){const node=root.querySelector(`.settings-nav [data-value=${value}] .filled`);if(node)node.hidden=!has;}}
+function editorMarks(){for(const [value,has]of [['web',editorHasCloud()],['ssh',editorHasSsh()]]){const node=root.querySelector(`.settings-nav [data-value=${value}] .filled`);if(node)node.hidden=!has;}}
+function revealPassword(input,tunnel){
+  return button('',async()=>{
+    if(input.type==='text'){
+      input.type='password';
+      if(input.readOnly){input.value='';input.readOnly=false;}
+      return;
+    }
+    if(!input.value){
+      const saved=editor;
+      const {password}=await api('targets/reveal',{id:saved.id,tunnel});
+      if(saved!==editor||!input.isConnected||input.value)return;
+      input.readOnly=true;input.value=password;
+    }
+    input.type='text';
+  },{icon:'eye',classes:'icon-button',title:'显示密码'});
+}
 function editInput(key,type,hint,{disabled=false,focus=key}={}){const input=el('input');input.type=type;input.value=editor[key];input.placeholder=hint?t(hint):'';input.disabled=disabled;input.autocomplete=type==='password'?'new-password':'off';input.spellcheck=false;input.dataset.focusKey='edit:'+focus;input.addEventListener('input',()=>{editor[key]=input.value;editorMarks();});return input;}
 function replaceEditorColumn(){hideMenu();root.querySelector('.editor-column')?.replaceWith(editorColumn());editorMarks();}
 function editorColumn(){const column=el('div','settings-column editor-column');
@@ -256,13 +397,9 @@ function editorColumn(){const column=el('div','settings-column editor-column');
     section('外观','',row('图标',icon(editor.icon),spacer,button('选择本机图片',()=>picker.click(),{classes:'soft'}),button('恢复默认',()=>{editor.icon='';replaceEditorColumn();}),picker),row('名称',editInput('label','text','')),row('备注',note));
     const hide=el('input','switch');hide.type='checkbox';hide.setAttribute('role','switch');hide.setAttribute('aria-label',t('隐藏卡片中的网址和IP'));hide.checked=editor.hideAddress;hide.dataset.focusKey='edit:hideAddress';hide.addEventListener('change',()=>editor.hideAddress=hide.checked);section('显示','',row('隐藏卡片中的网址和IP',hide));
   }else if(editor.category==='web'){
-    const password=editInput('password','password',editor.hasSavedPassword?'密码已保存在钥匙串，同一地址留空保留。':'手动网页桌面登录可留空');
-    const remember=el('input','switch');remember.type='checkbox';remember.setAttribute('role','switch');remember.setAttribute('aria-label',t('记住密码'));remember.checked=editor.autoLogin;remember.dataset.focusKey='edit:autoLogin';remember.addEventListener('change',()=>editor.autoLogin=remember.checked);
-    section('WebDesktop','',row('网页地址',editInput('url','url','https://')),row('密码',password,button('',()=>{password.type=password.type==='password'?'text':'password';},{icon:'eye',classes:'icon-button',title:'显示密码'})));
-    section('自动登录','未勾选时使用网页桌面手动登录；保存时不会提交共享密码。',row('记住密码',remember));
     {const password=editInput('cloudPassword','password',editor.cloudHasSavedPassword?'密码已保存在钥匙串，同一地址留空保留。':'手动 ClaudeWeb 登录可留空');
     const remember=el('input','switch');remember.type='checkbox';remember.setAttribute('role','switch');remember.setAttribute('aria-label',t('记住密码'));remember.checked=editor.cloudAutoLogin;remember.dataset.focusKey='edit:cloudAutoLogin';remember.addEventListener('change',()=>editor.cloudAutoLogin=remember.checked);
-    section('ClaudeWeb','',row('ClaudeWeb 地址',editInput('cloudUrl','url','https://')),row('密码',password,button('',()=>{password.type=password.type==='password'?'text':'password';},{icon:'eye',classes:'icon-button',title:'显示密码'})));
+    section('ClaudeWeb','',row('ClaudeWeb 地址',editInput('cloudUrl','url','https://')),row('密码',password,revealPassword(password,false)));
     section('自动登录','保存时不登录；启动连接后使用保存的密码自动尝试一次。',row('记住密码',remember));
     }
   }else{
@@ -272,9 +409,21 @@ function editorColumn(){const column=el('div','settings-column editor-column');
     const secretRow=row(key?'私钥口令':'密码',secret,...(kept?[button('清除',()=>{editor.forgetSecret=true;editor.secret='';replaceEditorColumn();},{classes:'soft'})]:[]));
     const browse=button('浏览…',async()=>{const chosen=await native('pickKey');if(chosen){editor.keyPath=chosen;replaceEditorColumn();}},{classes:'soft',title:'选择私钥文件'});browse.disabled=!key;
     const keyRow=row('私钥',editInput('keyPath','text','',{disabled:!key}),browse);keyRow.classList.toggle('off',!key);
-    section('连接','SSH 凭据由 WebDesktop、ClaudeWeb 和 Terminal 共用。',row('主机',editInput('host','text','域名或 IP')),row('端口',Object.assign(editInput('port','text',''),{className:'edit-short'})));
+    section('连接','搭建 ClaudeWeb 需要 root 或免密 sudo。',row('主机',editInput('host','text','域名或 IP')),row('端口',Object.assign(editInput('port','text',''),{className:'edit-short'})));
     section('认证','',row('方法',method),row('用户名',editInput('username','text','root')),...(key?[keyRow,secretRow]:[secretRow,keyRow]));
-    for(const [app,title]of [['web','WebDesktop'],['cloudcli','ClaudeWeb']]){const toggle=(key,label)=>{const s=el('input','switch');s.type='checkbox';s.setAttribute('role','switch');s.setAttribute('aria-label',t(title+' '+label));s.checked=editor[key];s.dataset.focusKey='edit:'+key;s.addEventListener('change',()=>editor[key]=s.checked);return s;};section(title,app==='cloudcli'?'同时填写同一台 VPS 的 ClaudeWeb 网址和 SSH 信息时生效。启用后，本机工具可在两条通道间切换，Claude 只显示一个本机连接器。':'访问密码与 SSH 密码不同；留空时可在浏览器中手动登录。',row('启用 SSH 隧道',toggle(app+'Tunnel','启用 SSH 隧道')),row('服务端口',editInput(app+'Port','text','')),row('访问密码',editInput(app+'TunnelPassword','password','手动登录可留空；已保存的密码留空保留')),row('自动登录',toggle(app+'TunnelAuto','自动登录')),...app==='cloudcli'?[row('启用 SSH 与网址双通道连接',toggle('dualConnection','启用 SSH 与网址双通道连接'))]:[]);}
+    const toggle=(key,label)=>{
+      const s=el('input','switch');s.type='checkbox';s.setAttribute('role','switch');s.setAttribute('aria-label',t(label));
+      s.checked=editor[key];s.dataset.focusKey='edit:'+key;s.addEventListener('change',()=>editor[key]=s.checked);return s;
+    };
+    const pass=editInput('cloudcliTunnelPassword','password','手动登录可留空；已保存的密码留空保留');
+    section('ClaudeWeb','同时填写同一台 VPS 的 ClaudeWeb 网址和 SSH 信息时生效。启用后，本机工具可在两条通道间切换，Claude 只显示一个本机连接器。',
+      row('启用 SSH 隧道',toggle('cloudcliTunnel','启用 SSH 隧道')),row('服务端口',editInput('cloudcliPort','text','')),
+      row('访问密码',pass,revealPassword(pass,true)),row('自动登录',toggle('cloudcliTunnelAuto','自动登录')),
+      row('启用 SSH 与网址双通道连接',toggle('dualConnection','启用 SSH 与网址双通道连接')));
+    section('Cloudflare 域名（可选）','填写 Cloudflare 托管的根域名。开启后，搭建时会创建随机子域名并绑定，不会替换已有域名。',
+      row('域名',editInput('domain','text','example.com')),row('区域 ID (Zone ID)',editInput('zoneId','text','')),
+      row('账户 ID',editInput('accountId','text','')),row('API Token',editInput('token','password',editor.saved?.hasToken?'已加密保存；留空保留':'')),
+      row('搭建时绑定域名',toggle('bindDomain','搭建时绑定域名')));
     section('Terminal','使用上方的 SSH 凭据打开终端；终端程序可在设置的连接页面选择。');
   }
   return column;}
@@ -282,9 +431,10 @@ function editorHeading(head){const [title,name]=editorTabs[editor.category];head
 function showEditorTab(next,nav,head){if(editor.category===next)return;hideMenu();const names=Object.keys(editorTabs),direction=Math.sign(names.indexOf(next)-names.indexOf(editor.category));editor.category=next;markChosen(nav,next);editorHeading(head);const column=editorColumn();root.querySelector('.editor-column').replaceWith(column);window.scrollTo(0,0);turn(column,direction);}
 const sshErrors=['请输入正确的主机地址（域名或 IP）。','端口必须是 1 到 65535 之间的数字。','请输入正确的用户名。','认证方法无效。','请选择私钥文件。','这是公钥文件，请选择不带 .pub 的私钥文件。','找不到这个私钥文件。'];
 async function saveEditor(save,nav,head){
-  if(!editorHasWeb()&&!editorHasSsh()&&!editorHasCloud()){if(editor.category==='general')showEditorTab('web',nav,head);throw Error('请至少填写一种登录方式：网页桌面地址或 SSH 主机。');}
+  if(!editorHasSsh()&&(editor.bindDomain||editor.domain||editor.token||editor.zoneId||editor.accountId))throw Error(t('绑定域名需要填写 SSH 信息。'));
+  if(!editorHasSsh()&&!editorHasCloud()){if(editor.category==='general')showEditorTab('web',nav,head);throw Error('请填写 ClaudeWeb 地址或 SSH 信息。');}
   save.disabled=true;
-  try{const input={id:editor.id,label:editor.label,note:editor.note,hideAddress:editor.hideAddress,url:editor.url,password:editor.password,autoLogin:editor.autoLogin,icon:editor.icon,cloudcli:editorHasCloud()?{url:editor.cloudUrl,password:editor.cloudPassword,autoLogin:editor.cloudAutoLogin}:null,ssh:editorHasSsh()?{host:editor.host,port:editor.port,username:editor.username,method:editor.method,keyPath:editor.keyPath,secret:editor.secret,forgetSecret:editor.forgetSecret,...Object.fromEntries(['web','cloudcli'].flatMap(app=>[[app+'Tunnel',editor[app+'Tunnel']],[app+'Port',Number(editor[app+'Port'])],[app+'Password',editor[app+'TunnelPassword']],[app+'AutoLogin',editor[app+'TunnelAuto']]])),dualConnection:editor.dualConnection}:null};const {id}=await api('targets/save',input);editor=null;await refresh();go('home',input.id?'':id);}
+  try{const input={id:editor.id,label:editor.label,note:editor.note,hideAddress:editor.hideAddress,icon:editor.icon,cloudcli:editorHasCloud()?{url:editor.cloudUrl,password:editor.cloudPassword,autoLogin:editor.cloudAutoLogin}:null,ssh:editorHasSsh()?{host:editor.host,port:editor.port,username:editor.username,method:editor.method,keyPath:editor.keyPath,secret:editor.secret,forgetSecret:editor.forgetSecret,binding:{enabled:editor.bindDomain,domain:editor.domain,zoneId:editor.zoneId,accountId:editor.accountId,token:editor.token},...Object.fromEntries(['cloudcli'].flatMap(app=>[[app+'Tunnel',editor[app+'Tunnel']],[app+'Port',Number(editor[app+'Port'])],[app+'Password',editor[app+'TunnelPassword']],[app+'AutoLogin',editor[app+'TunnelAuto']]])),dualConnection:editor.dualConnection}:null};const {id}=await api('targets/save',input);editor=null;await refresh();go('home',input.id?'':id);}
   catch(error){if(sshErrors.some(text=>t(text)===error.message))showEditorTab('ssh',nav,head);throw error;}
   finally{save.disabled=false;}}
 function editorView(){const layout=el('div','settings-page editor-page'),side=el('aside','settings-side'),nav=el('nav','settings-nav'),body=el('div','settings-body'),head=el('header'),main=el('main');
@@ -403,14 +553,6 @@ function settingsColumn(){const column=el('div','settings-column');updateUI=null
     },{classes:'soft'});save.dataset.focusKey='proxy:save';
     section('网络代理',row('代理模式','手动模式连接失败时会报错，不会回退直连。',mode),row('代理地址','只填写主机名或 IP，不含 http://。支持 HTTP 代理和 Clash 混合端口。',host),row('代理端口','填写代理软件的监听端口（1–65535）。',port),row('应用代理','用于云电脑 HTTP/WebSocket 连接及更新下载。保存后自动重连网页设备；SSH 和外部浏览器使用各自的网络设置。',save));
     // A page CMCP may close opens with a profile of its own; Safari and the system default cannot.
-    {
-    const browsers=data.browsers||[],chosen=browsers.find(item=>item.id===data.preferences.browser),closable=['chrome','edge','firefox'].includes(chosen?.id);
-    if(!iconsAsked){iconsAsked=true;native('icons',{ids:['default',...browsers.map(item=>item.id)]}).then(found=>{browserIcons={'':found.default,...Object.fromEntries(browsers.map(item=>[item.id,found[item.id]]))};if(page==='connect')root.querySelector('.settings-column')?.replaceWith(settingsColumn());}).catch(()=>{iconsAsked=false;});}
-    const browser=dropdown('浏览器',[['',t('系统默认浏览器'),browserIcons['']],...browsers.map(item=>[item.id,item.label,browserIcons[item.id]])],chosen?.id||'',async value=>{await saveSettings({browser:value});root.querySelector('.settings-column')?.replaceWith(settingsColumn());});browser.classList.add('wide');
-    const closeWeb=toggle('closeWeb',closable&&data.preferences.closeWeb===true,on=>saveSettings({closeWeb:on}));closeWeb.disabled=!closable;
-    const webRow=row('断开连接后关闭网页',closable?t('网页在 CMCP 单独打开的 {0} 窗口中显示，断开连接时关闭这个窗口。这个窗口的登录状态与平时的浏览器分开，第一次需要登录一次。').replace('{0}',chosen.label):chosen?'Safari 打开的网页 CMCP 无法关闭。请在上面选择 Chrome、Edge 或 Firefox。':'系统默认浏览器打开的网页 CMCP 无法关闭。请先在上面选择具体的浏览器。',closeWeb);webRow.classList.toggle('off',!closable);
-    section('网页桌面',row('浏览器','打开网页桌面时使用的浏览器。这里只列出这台 Mac 已安装的浏览器。',browser),webRow);
-    }
     {
     const browsers=data.browsers||[],chosen=browsers.find(item=>item.id===data.preferences.cloudcliBrowser),closable=['chrome','edge','firefox'].includes(chosen?.id);
     if(!iconsAsked){iconsAsked=true;native('icons',{ids:['default',...browsers.map(item=>item.id)]}).then(found=>{browserIcons={'':found.default,...Object.fromEntries(browsers.map(item=>[item.id,found[item.id]]))};if(page==='connect')root.querySelector('.settings-column')?.replaceWith(settingsColumn());}).catch(()=>{iconsAsked=false;});}
@@ -621,6 +763,7 @@ async function offerBlender(){if(blenderAsked||document.visibilityState!=='visib
     if(yes)await api('tools/set',{group:'blender',on:true});await api('tools/set',{blenderOfferDone:true});toolState=null;}catch{}}
 document.addEventListener('visibilitychange',()=>{if(data)setTimeout(offerBlender,1500);});
 function go(next,newDevice=''){
+  cancelSort?.();
   const direction=pageDirection(page,next);
   deviceScroll.cancel();clearTimeout(scrollIdle);scrollIdle=0;
   if(page==='home')homeScroll=window.scrollY;
@@ -637,7 +780,7 @@ window.cmcpRenameTarget=id=>{if(page==='editor'&&editor?.id!==id){toast(data.pre
 window.cmcpTrayError=()=>toast('操作未完成，请检查连接状态后重试。');
 if(window.CMCP_TEST)window.cmcpToolsTest={showMarket(){page='market';marketState=null;render();},showTools(){page='tools';toolState=null;render();},state:()=>({rebuilds:toolRebuilds,busy:toolSwitches.busy,loaded:!!toolState,market:!!marketState}),saved:()=>api('tools',{})};
 if(window.CMCP_TEST)window.cmcpTest={showSettings(themeValue,language){data.preferences.theme=themeValue;data.preferences.language=language;page='settings';theme();render();},showEditor(){openEditor(data.targets[0],'web');},sshFirst(){data={...data,targets:data.targets.map((target,index)=>index?target:{...target,enabled:false,state:'stopped',loginMode:'ssh',ssh:{host:'192.0.2.9',port:22,username:'root',method:'password',keyPath:'',hasSecret:false,active:true,address:'root@192.0.2.9:22',command:'ssh -p 22 root@192.0.2.9'}})};render();},renameFirst(){return window.cmcpRenameTarget(data.targets[0].id);},showUpdate(){data.updates={state:'updating',phase:'download',received:37,total:100};renderUpdateProgress();},showUpdateFailed(){data.updates={state:'failed',code:'checksum'};renderUpdateProgress();},showAbout(){page='about';render();},showUpdateState(value){data.updates=value;syncUpdates();},resendState(){applyState(data);},relabelFirst(label){applyState({...data,targets:data.targets.map((target,index)=>index?target:{...target,label})});},refreshNow:refresh};
-Object.assign(english,{'总体进度（估算）':'Overall progress (estimated)','正在获取校验信息':'Getting checksum information','显示':'Display','隐藏卡片中的网址和IP':'Hide web address and IP on cards','未命名设备':'Unnamed device','复制 IP':'Copy IP','还没有填写 SSH 信息，请编辑设备后再连接。':'No SSH details yet. Edit this device before connecting.','还没有填写网页桌面地址，请编辑设备后再连接。':'No web desktop address yet. Edit this device before connecting.','选择本机图片':'Choose local image','常规':'General','SSH 登录':'SSH sign-in','登录':'Sign-in','图标':'Icon','名称':'Name','备注':'Note','当前登录方式':'Current sign-in','网页桌面':'Web desktop','连接':'Connection','自动登录':'Automatic sign-in','记住密码':'Remember password','主机':'Host','端口':'Port','认证':'Authentication','方法':'Method','用户名':'Username','私钥':'Private key','私钥口令':'Passphrase','公钥':'Public key','浏览…':'Browse…','清除':'Clear','网页':'Web','显示在卡片上的名字':'Shown on the card','域名或 IP':'Domain or IP','可留空，连接时在终端输入':'Optional; asked in the terminal','已保存在钥匙串，留空保留':'In Keychain; leave blank to keep','手动网页桌面登录可留空':'Optional for manual shared sign-in','选择私钥文件':'Choose a private key file','SSH 凭据由 WebDesktop、ClaudeWeb 和 Terminal 共用。':'SSH only opens a terminal. It does not use the MCP connection.','请至少填写一种登录方式：网页桌面地址或 SSH 主机。':'Fill in at least one sign-in: a web desktop address or an SSH host.','请输入正确的主机地址（域名或 IP）。':'Enter a valid host (domain or IP).','端口必须是 1 到 65535 之间的数字。':'The port must be a number from 1 to 65535.','请输入正确的用户名。':'Enter a valid username.','认证方法无效。':'Invalid authentication method.','请选择私钥文件。':'Choose a private key file.','这是公钥文件，请选择不带 .pub 的私钥文件。':'This is a public key. Choose the private key without .pub.','找不到这个私钥文件。':'This private key file was not found.','请先停止此连接，再删除网页桌面登录。':'Stop this connection before removing web desktop sign-in.','最多保存 100 台设备。':'Up to 100 devices can be saved.','备注不能包含控制字符。':'The note cannot contain control characters.','打开终端':'Open terminal','切换登录方式：网页桌面 / ClaudeWeb / SSH':'Switch sign-in: shared web / SSH','用设置里选定的终端连接这台设备':'Connect in the terminal chosen in Settings','复制 SSH 命令（不含密码）':'Copy the SSH command (no password)','已打开终端':'Terminal opened','无法打开所选终端，请在设置中换一个终端后重试。':'The chosen terminal could not be opened. Pick another one in Settings and retry.','还没有填写 SSH 信息，填写并保存后就能切换。':'No SSH details yet. Fill them in and save to switch.','还没有填写网页桌面地址，填写并保存后就能切换。':'No web desktop address yet. Fill it in and save to switch.','SSH 地址':'SSH address','网页桌面连接':'Web desktop connection','点击“打开终端”，用设置里选定的终端连接这台设备。SSH 不经过 MCP 连接。':'Open terminal connects in the terminal chosen in Settings. SSH does not use the MCP connection.','终端':'Terminal','SSH 使用的终端':'Terminal for SSH','点击卡片上的“打开终端”时使用。这里只列出这台 Mac 已安装的终端。':'Used by Open terminal on a card. Only terminals installed on this Mac are listed.'});
+Object.assign(english,{'总体进度（估算）':'Overall progress (estimated)','正在获取校验信息':'Getting checksum information','显示':'Display','隐藏卡片中的网址和IP':'Hide web address and IP on cards','未命名设备':'Unnamed device','复制 IP':'Copy IP','还没有填写 SSH 信息，请编辑设备后再连接。':'No SSH details yet. Edit this device before connecting.','还没有填写网页桌面地址，请编辑设备后再连接。':'No web desktop address yet. Edit this device before connecting.','选择本机图片':'Choose local image','常规':'General','SSH 登录':'SSH sign-in','登录':'Sign-in','图标':'Icon','名称':'Name','备注':'Note','当前登录方式':'Current sign-in','网页桌面':'Web desktop','连接':'Connection','自动登录':'Automatic sign-in','记住密码':'Remember password','主机':'Host','端口':'Port','认证':'Authentication','方法':'Method','用户名':'Username','私钥':'Private key','私钥口令':'Passphrase','公钥':'Public key','浏览…':'Browse…','清除':'Clear','网页':'Web','显示在卡片上的名字':'Shown on the card','域名或 IP':'Domain or IP','可留空，连接时在终端输入':'Optional; asked in the terminal','已保存在钥匙串，留空保留':'In Keychain; leave blank to keep','手动网页桌面登录可留空':'Optional for manual shared sign-in','选择私钥文件':'Choose a private key file','搭建 ClaudeWeb 需要 root 或免密 sudo。':'SSH only opens a terminal. It does not use the MCP connection.','请填写 ClaudeWeb 地址或 SSH 信息。':'Fill in at least one sign-in: a web desktop address or an SSH host.','请输入正确的主机地址（域名或 IP）。':'Enter a valid host (domain or IP).','端口必须是 1 到 65535 之间的数字。':'The port must be a number from 1 to 65535.','请输入正确的用户名。':'Enter a valid username.','认证方法无效。':'Invalid authentication method.','请选择私钥文件。':'Choose a private key file.','这是公钥文件，请选择不带 .pub 的私钥文件。':'This is a public key. Choose the private key without .pub.','找不到这个私钥文件。':'This private key file was not found.','请先停止此连接，再删除网页桌面登录。':'Stop this connection before removing web desktop sign-in.','最多保存 100 台设备。':'Up to 100 devices can be saved.','备注不能包含控制字符。':'The note cannot contain control characters.','打开终端':'Open terminal','切换登录方式：网页桌面 / ClaudeWeb / SSH':'Switch sign-in: shared web / SSH','用设置里选定的终端连接这台设备':'Connect in the terminal chosen in Settings','复制 SSH 命令（不含密码）':'Copy the SSH command (no password)','已打开终端':'Terminal opened','无法打开所选终端，请在设置中换一个终端后重试。':'The chosen terminal could not be opened. Pick another one in Settings and retry.','还没有填写 SSH 信息，填写并保存后就能切换。':'No SSH details yet. Fill them in and save to switch.','还没有填写网页桌面地址，填写并保存后就能切换。':'No web desktop address yet. Fill it in and save to switch.','SSH 地址':'SSH address','网页桌面连接':'Web desktop connection','点击“打开终端”，用设置里选定的终端连接这台设备。SSH 不经过 MCP 连接。':'Open terminal connects in the terminal chosen in Settings. SSH does not use the MCP connection.','终端':'Terminal','SSH 使用的终端':'Terminal for SSH','点击卡片上的“打开终端”时使用。这里只列出这台 Mac 已安装的终端。':'Used by Open terminal on a card. Only terminals installed on this Mac are listed.'});
 await refresh();await native('preferences',data.preferences).catch(()=>{});native('ready').catch(()=>{});
 if(!window.CMCP_TEST){const tick=updateSchedule(()=>{if(data.capabilities?.selfUpdate!==false)return checkUpdates();});document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});}
 setInterval(()=>{if(!busy.size&&page==='home'&&!dragId)refresh();},2000);

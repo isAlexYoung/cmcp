@@ -9,7 +9,7 @@ import {createManager} from '../manager.mjs';
 import {RequestRecovery} from '../../app/request-recovery.mjs';
 
 function fixture(t){const directory=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cmcp-manager-')));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));const values=new Map(),calls=[];const secrets=async(op,id,password)=>{calls.push({op,id});if(op==='set')values.set(id,password);if(op==='delete')values.delete(id);if(op==='get')return values.get(id);};return {directory,secrets,values,calls};}
-const input=(url='https://first.invalid')=>({url,label:'Mac',password:'',autoLogin:false,icon:''});
+const input=(url='https://first.invalid',password='',autoLogin=false)=>({cloudcli:{url,password,autoLogin},label:'Mac',icon:''});
 
 test('update checks refresh old offers and prepared downloads never restart the manager',async t=>{
   const f=fixture(t);let offered='4.17.3',downloads=0;
@@ -47,50 +47,50 @@ test('chunked transfer sessions can exceed 256 requests without duplicate execut
   for(let i=0;i<1024;i++){const id=i.toString(16).padStart(32,'0');const result=await cache.handle(id,{chunk:i},'execute',async()=>{executed++;return {offset:i};});assert.equal(result.recovery.state,'done');}
   assert.equal((await cache.handle('0'.repeat(32),undefined,'query')).msg.offset,0);assert.equal(executed,1024);
 });
-test('fresh manager defaults to tray and saves manual shared login without touching Keychain',async t=>{
+test('fresh manager defaults to tray and saves manual ClaudeWeb login without touching Keychain',async t=>{
   const f=fixture(t),state=new ManagerState(f.directory,f.secrets);
   assert.equal(state.preferences.closeAction,'tray');assert.equal(state.preferences.theme,'system');const id=await state.save(input(),async()=>true);
-  assert.equal(state.view().targets[0].enabled,false);assert.equal(f.calls.length,0);assert.equal(state.targets[0].authMode,'shared-browser');assert.equal(id,state.targets[0].id);
+  assert.equal(state.view().targets[0].enabled,false);assert.equal(f.calls.length,0);assert.equal(state.linkTargets()[0].authMode,'cloudcli');assert.equal(id,state.cloudcli.logins[0].id);
 });
 test('automatic password is Keychain-only and metadata edits preserve its credential reference',async t=>{
   const f=fixture(t),state=new ManagerState(f.directory,f.secrets),password='secret 中文 "';
-  const id=await state.save({...input(),password,autoLogin:true},async()=>true);
-  const first=state.targets[0];assert.equal(await state.password(id),password);
-  assert.ok(!fs.readFileSync(path.join(f.directory,'targets.json'),'utf8').includes(password));
-  await state.save({...input(),id,autoLogin:true,label:'Renamed'},()=>assert.fail('metadata edit must not probe'));
-  assert.equal(state.targets[0].credentialId,first.credentialId);assert.equal(state.targets[0].changed,first.changed);
-  assert.equal(state.view().targets[0].hasSavedPassword,true);assert.ok(!JSON.stringify(state.view()).includes(password));
+  const id=await state.save({...input(undefined,password,true)},async()=>true);
+  const first=state.cloudcli.logins[0];assert.equal(await state.password('cloudcli:'+id),password);
+  assert.ok(!fs.readFileSync(path.join(f.directory,'cloudcli-logins.json'),'utf8').includes(password));
+  await state.save({...input(undefined,'',true),id,label:'Renamed'},()=>assert.fail('metadata edit must not probe'));
+  assert.equal(state.cloudcli.logins[0].credentialId,first.credentialId);assert.equal(state.cloudcli.logins[0].changed,first.changed);
+  assert.equal(state.view().targets[0].cloudcli.hasSavedPassword,true);assert.ok(!JSON.stringify(state.view()).includes(password));
 });
-test('turning off remembered shared login deletes only the selected password',async t=>{
+test('turning off remembered ClaudeWeb login deletes only the selected password',async t=>{
   const f=fixture(t),state=new ManagerState(f.directory,f.secrets);
-  const a=await state.save({...input(),autoLogin:true,password:'A'},async()=>true),b=await state.save({...input('https://second.invalid'),autoLogin:true,password:'B'},async()=>true);
+  const a=await state.save({...input(undefined,'A',true)},async()=>true),b=await state.save({...input('https://second.invalid','B',true)},async()=>true);
   await state.save({...input(),id:a,autoLogin:false},async()=>true);
-  assert.equal(state.targets[0].credentialId,undefined);assert.equal(await state.password(b),'B');assert.equal(f.values.size,1);
+  assert.equal(state.cloudcli.logins[0].credentialId,undefined);assert.equal(await state.password('cloudcli:'+b),'B');assert.equal(f.values.size,1);
 });
 test('active targets allow notes/icons but reject address or credential changes',async t=>{
   const f=fixture(t),state=new ManagerState(f.directory,f.secrets),id=await state.save(input(),async()=>true);state.setEnabled(id,true);
   await state.save({...input(),id,label:'Live note'},()=>assert.fail());
   await assert.rejects(state.save({...input('https://changed.invalid'),id},async()=>true),/先停止/);
-  await assert.rejects(state.save({...input(),id,autoLogin:true,password:'new'},async()=>true),/先停止/);
+  await assert.rejects(state.save({...input(undefined,'new',true),id},async()=>true),/先停止/);
 });
 test('independent switches, ordering and deletion never reset another target',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets),a=await s.save(input(),async()=>true),b=await s.save(input('https://second.invalid'),async()=>true);
-  s.setEnabled(b,true);const revision=s.controlMap().get(b).revision;s.setEnabled(a,true);s.setEnabled(a,false);
-  assert.equal(s.controlMap().get(b).enabled,true);assert.equal(s.controlMap().get(b).revision,revision);
-  s.reorder([b,a]);assert.equal(s.targets[0].id,b);await s.remove(a);assert.equal(s.controlMap().get(b).revision,revision);
+  s.setEnabled(b,true);const revision=s.controlMap().get('cloudcli:'+b).revision;s.setEnabled(a,true);s.setEnabled(a,false);
+  assert.equal(s.controlMap().get('cloudcli:'+b).enabled,true);assert.equal(s.controlMap().get('cloudcli:'+b).revision,revision);
+  s.reorder([b,a]);assert.equal(s.view().targets[0].id,b);await s.remove(a);assert.equal(s.controlMap().get('cloudcli:'+b).revision,revision);
 });
 test('invalid icons, duplicate URLs and unsaved automatic passwords are rejected',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets);await s.save(input(),async()=>true);
-  for(const value of [{...input(),icon:'data:image/svg+xml;base64,AAAA'},input(),{...input('http://plain.invalid')},{...input('https://second.invalid'),autoLogin:true}])await assert.rejects(s.save(value,async()=>true));
-  assert.equal(s.targets.length,1);assert.equal(f.values.size,0);
+  for(const value of [{...input(),icon:'data:image/svg+xml;base64,AAAA'},input(),{...input('http://plain.invalid')},{...input('https://second.invalid','',true)}])await assert.rejects(s.save(value,async()=>true));
+  assert.equal(s.cloudcli.logins.length,1);assert.equal(f.values.size,0);
 });
 test('configuration write failure rolls back only the newly created Keychain item',async t=>{
-  const f=fixture(t),s=new ManagerState(f.directory,f.secrets),id=await s.save({...input(),password:'old',autoLogin:true},async()=>true);
-  s.write=()=>{throw Error('disk full');};await assert.rejects(s.save({...input(),id,password:'new',autoLogin:true},async()=>true));assert.equal(await s.password(id),'old');assert.equal(f.values.size,1);
+  const f=fixture(t),s=new ManagerState(f.directory,f.secrets),id=await s.save({...input(undefined,'old',true)},async()=>true);
+  s.write=()=>{throw Error('disk full');};await assert.rejects(s.save({...input(undefined,'new',true),id},async()=>true));assert.equal(await s.password('cloudcli:'+id),'old');assert.equal(f.values.size,1);
 });
-test('legacy IDs and Keychain items migrate without revealing or re-submitting the password',async t=>{
+test('retired targets are neither exposed nor connected, and their old credentials remain untouched',async t=>{
   const f=fixture(t),id=randomUUID();f.values.set(id,'legacy');fs.writeFileSync(path.join(f.directory,'targets.json'),JSON.stringify({roots:[f.directory],targets:[{id,url:'https://legacy.invalid',changed:'old'}]}));
-  const s=new ManagerState(f.directory,f.secrets);assert.equal(await s.password(id),'legacy');assert.equal(s.view().targets[0].hasSavedPassword,true);assert.equal(s.view().targets[0].enabled,false);
+  const s=new ManagerState(f.directory,f.secrets);assert.equal(f.values.get(id),'legacy');assert.deepEqual(s.view().targets,[]);assert.deepEqual(s.linkTargets(),[]);
 });
 test('private manager HTTP API enforces token, origin, verbs and explicit target selection',async t=>{
   const f=fixture(t);let closed=0;const m=await createManager({...f,detectShared:async()=>true,proxy:async()=>'',dispatcher:{forward:async()=>null,close:async()=>{closed++;}}});t.after(()=>m.close());
@@ -99,7 +99,7 @@ test('private manager HTTP API enforces token, origin, verbs and explicit target
   assert.equal((await call('settings',{}, {origin:'https://evil.invalid'})).status,403);
   assert.equal((await call('targets/start',{id:null})).status,400);
   const id=(await (await call('targets/save',input())).json()).id;
-  assert.equal((await call('targets/start',{id})).status,200);assert.equal(m.store.controlMap().get(id).enabled,true);
+  assert.equal((await call('targets/start',{id})).status,200);assert.equal(m.store.controlMap().get('cloudcli:'+id).enabled,true);
   assert.equal((await call('targets/stop',{id})).status,200);assert.equal(m.snapshot().targets[0].state,'stopped');
   assert.equal((await call('settings',{language:'en',closeAction:'exit'})).status,200);
   assert.equal(m.snapshot().preferences.closeAction,'exit');assert.equal((await call('settings',{language:'invalid'})).status,400);
@@ -112,11 +112,11 @@ test('stopping responds and remains stopped while browser cleanup is stuck or fa
   t.after(()=>m.close());
   const a=await m.store.save(input(),async()=>true),b=await m.store.save(input('https://second.invalid'),async()=>true);
   const stop=async id=>{const response=await fetch(m.origin+'/api/targets/stop',{method:'POST',signal:AbortSignal.timeout(1500),headers:{'content-type':'application/json','x-cmcp-token':m.token},body:JSON.stringify({id})});assert.equal(response.status,200);assert.equal((await response.json()).stopped,true);};
-  m.store.setEnabled(a,true);m.store.setEnabled(b,true);const revision=m.store.controlMap().get(b).revision;
+  m.store.setEnabled(a,true);m.store.setEnabled(b,true);const revision=m.store.controlMap().get('cloudcli:'+b).revision;
   await stop(a);assert.equal(m.snapshot().targets.find(t=>t.id===a).state,'stopped');
-  assert.equal(m.store.controlMap().get(b).enabled,true);assert.equal(m.store.controlMap().get(b).revision,revision);
+  assert.equal(m.store.controlMap().get('cloudcli:'+b).enabled,true);assert.equal(m.store.controlMap().get('cloudcli:'+b).revision,revision);
   await stop(a);assert.equal(cleanupCalls,2);assert.equal(m.snapshot().targets.find(t=>t.id===a).state,'stopped');
-  m.store.setEnabled(a,true);assert.equal(m.store.controlMap().get(a).enabled,true,'a failed cleanup does not prevent reconnect');
+  m.store.setEnabled(a,true);assert.equal(m.store.controlMap().get('cloudcli:'+a).enabled,true,'a failed cleanup does not prevent reconnect');
 });
 
 test('full application exit disables every connection and closes backend tools',async t=>{
@@ -132,10 +132,10 @@ test('tray snapshot is authenticated and includes display names and states witho
   const call=(secret=m.token)=>fetch(m.origin+'/api/tray',{method:'POST',headers:{'content-type':'application/json','x-cmcp-token':secret},body:'{}'});
   assert.equal((await call('wrong')).status,403);
   assert.deepEqual((await (await call()).json()).targets,[]);
-  const password='NOT-IN-TRAY-SECRET',id=await m.store.save({...input(),label:'工作 & 云电脑',autoLogin:true,password},async()=>true);
+  const password='NOT-IN-TRAY-SECRET',id=await m.store.save({...input(undefined,password,true),label:'工作 & 云电脑'},async()=>true);
   let response=await call(),text=await response.text(),value=JSON.parse(text);
   assert.equal(response.status,200);assert.equal(value.targets[0].label,'工作 & 云电脑');assert.equal(value.targets[0].state,'stopped');assert.equal(value.targets[0].enabled,false);
   assert.deepEqual(Object.keys(value.targets[0]).sort(),['enabled','id','label','loginMode','state']);assert.equal(value.language,'zh-CN');assert.equal(value.updating,false);assert.ok(!text.includes(password)&&!text.includes('credentialId')&&!text.includes('https://'));
-  await m.store.save({...input(),id,label:'Renamed',autoLogin:true},()=>assert.fail('rename must not probe'));
-  assert.equal((await (await call()).json()).targets[0].label,'Renamed');assert.equal(await m.store.password(id),password);
+  await m.store.save({...input(undefined,'',true),id,label:'Renamed'},()=>assert.fail('rename must not probe'));
+  assert.equal((await (await call()).json()).targets[0].label,'Renamed');assert.equal(await m.store.password('cloudcli:'+id),password);
 });

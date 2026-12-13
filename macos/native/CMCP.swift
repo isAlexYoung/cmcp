@@ -92,10 +92,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             if testing {
                 try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 let targets: [[String: Any]] = ["desktop1.example.com", "desktop2.example.com"].enumerated().map { index, host in
-                    ["id": UUID().uuidString.lowercased(), "url": "https://" + host, "label": "Mac " + String(index + 1), "authMode": "shared-browser", "autoLogin": false, "changed": UUID().uuidString]
+                    ["id": UUID().uuidString.lowercased(), "url": "https://" + host, "label": "Mac " + String(index + 1), "autoLogin": false]
                 }
-                let config: [String: Any] = ["targets": targets, "roots": [stateDirectory.path]]
-                try JSONSerialization.data(withJSONObject: config).write(to: stateDirectory.appendingPathComponent("targets.json"))
+                let config: [String: Any] = ["schema": 1, "logins": targets]
+                try JSONSerialization.data(withJSONObject: config).write(to: stateDirectory.appendingPathComponent("cloudcli-logins.json"))
             }
             startBackend()
             if testing {
@@ -175,7 +175,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             sub.items[1].title = tr("断开设备", "Disconnect device"); sub.items[1].isEnabled = !blocked && enabled
             sub.items[2].title = tr("重命名", "Rename"); sub.items[2].isEnabled = !blocked
             let cloud = target["loginMode"] as? String == "cloudcli"
-            sub.items[4].title = cloud ? tr("切换为 SSH 登录", "Switch to SSH sign-in") : ssh ? tr("切换为网页桌面登录", "Switch to web desktop sign-in") : tr("切换为 ClaudeWeb 登录", "Switch to ClaudeWeb sign-in")
+            sub.items[4].title = cloud ? tr("切换为 SSH 登录", "Switch to SSH sign-in") : tr("切换为 ClaudeWeb 登录", "Switch to ClaudeWeb sign-in")
             sub.items[4].image = App.symbol(cloud ? "terminal" : "globe"); sub.items[4].isEnabled = !blocked
         }
     }
@@ -211,7 +211,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         let index = route == "stop" ? 1 : route == "login" ? 4 : 0; guard sub.items[index].isEnabled else { return }
         trayPending.insert(id); updateTrayMenu()
         var body: [String: Any] = ["id": id]
-        if route == "login" { let target = trayTargets.first { $0["id"] as? String == id }; let mode = target?["loginMode"] as? String ?? (target?["ssh"] as? Bool == true ? "ssh" : "web"); body["mode"] = mode == "cloudcli" ? "ssh" : mode == "ssh" ? "web" : "cloudcli" }
+        if route == "login" { let target = trayTargets.first { $0["id"] as? String == id }; let mode = target?["loginMode"] as? String ?? (target?["ssh"] as? Bool == true ? "ssh" : "web"); body["mode"] = mode == "cloudcli" ? "ssh" : "cloudcli" }
         request("/api/targets/" + route, body) { [weak self] result in
             guard let self = self else { return }; self.trayPending.remove(id)
             if case .failure = result { self.show(); self.web.evaluateJavaScript("window.cmcpTrayError()", completionHandler: nil) }
@@ -521,7 +521,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         hideWindow(); trayClick(nil)
         guard window.isVisible, NSApp.activationPolicy() == .regular, item.menu == nil, !trayTracking else { finishTests(error: "A left click on the menu bar icon must open the main window"); return }
         testResults.append("a left click on the menu bar icon opens the main window without the menu")
-        guard trayRows.values.allSatisfy({ $0.submenu?.items.map({ $0.title }) == [tr("连接设备", "Connect device"), tr("断开设备", "Disconnect device"), tr("重命名", "Rename"), "", tr("切换为 ClaudeWeb 登录", "Switch to ClaudeWeb sign-in")] && $0.submenu?.items[3].isSeparatorItem == true }) else { finishTests(error: "Tray submenu actions missing"); return }
+        guard trayRows.values.allSatisfy({ $0.submenu?.items.map({ $0.title }) == [tr("连接设备", "Connect device"), tr("断开设备", "Disconnect device"), tr("重命名", "Rename"), "", tr("切换为 SSH 登录", "Switch to SSH sign-in")] && $0.submenu?.items[3].isSeparatorItem == true }) else { finishTests(error: "Tray submenu actions missing"); return }
         testResults.append("native cloud submenus expose connect disconnect rename and the sign-in switch")
         let savedTargets = trayTargets, firstID = trayTargets[0]["id"] as! String, firstRow = trayRows[trayTargets[0]["id"] as! String]
         trayTargets[0]["label"] = "Tray note"; trayTargets[0]["state"] = "connected"; trayTargets[0]["enabled"] = true; updateTrayMenu()
@@ -546,7 +546,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
         }
         testResults.append("a backing-scale change keeps window points and page zoom stable")
         window.setContentSize(NSSize(width: 700, height: 580))
-        let checks = ["document.querySelector('.card-head').click(); document.querySelector('.card').classList.contains('expanded')", "document.querySelector('.card-head').click(); !document.querySelector('.card').classList.contains('expanded')", "document.querySelectorAll('.card.selected').length === 1", "getComputedStyle(document.documentElement,'::-webkit-scrollbar').display === 'none'", "document.body.scrollWidth <= window.innerWidth", "document.querySelector('header h1').textContent === 'CMCP'", "document.querySelectorAll('.card').length === 2", "document.querySelectorAll('.state-label').length === 2", "window.cmcpTest.showSettings('dark','en'); document.documentElement.dataset.theme === 'dark'", "document.querySelector('header h2').textContent === 'General'", "window.cmcpTest.showEditor(); document.querySelectorAll('.settings-nav button').length === 3 && document.querySelectorAll('input[type=password]').length === 2 && !!document.querySelector('[data-focus-key=\"edit:cloudUrl\"]')", "document.querySelectorAll('header').length === 1"] + ["window.cmcpTest.showUpdate(); document.querySelector('.settings-side button').click(); !document.querySelector('.update-banner') && !document.querySelector('.update-ring').hidden && document.querySelector('.update-ring').getAttribute('aria-valuetext').includes('37%')", "window.cmcpTest.showUpdateFailed(); !document.querySelector('.update-ring').hidden && document.querySelector('.update-ring').classList.contains('failed')", "window.cmcpTest.showAbout(); document.querySelectorAll('button.uninstall').length === 1"]
+        let checks = ["document.querySelector('.card-head').click(); document.querySelector('.card').classList.contains('expanded')", "document.querySelector('.card-head').click(); !document.querySelector('.card').classList.contains('expanded')", "document.querySelectorAll('.card.selected').length === 1", "getComputedStyle(document.documentElement,'::-webkit-scrollbar').display === 'none'", "document.body.scrollWidth <= window.innerWidth", "document.querySelector('header h1').textContent === 'CMCP'", "document.querySelectorAll('.card').length === 2", "document.querySelectorAll('.state-label').length === 2", "window.cmcpTest.showSettings('dark','en'); document.documentElement.dataset.theme === 'dark'", "document.querySelector('header h2').textContent === 'General'", "window.cmcpTest.showEditor(); document.querySelectorAll('.settings-nav button').length === 3 && document.querySelectorAll('input[type=password]').length === 1 && !!document.querySelector('[data-focus-key=\"edit:cloudUrl\"]')", "document.querySelectorAll('header').length === 1"] + ["window.cmcpTest.showUpdate(); document.querySelector('.settings-side button').click(); !document.querySelector('.update-banner') && !document.querySelector('.update-ring').hidden && document.querySelector('.update-ring').getAttribute('aria-valuetext').includes('37%')", "window.cmcpTest.showUpdateFailed(); !document.querySelector('.update-ring').hidden && document.querySelector('.update-ring').classList.contains('failed')", "window.cmcpTest.showAbout(); document.querySelectorAll('button.uninstall').length === 1"]
         let trayChecks = ["window.cmcpTest.renameFirst() && document.activeElement === document.querySelector('input[type=text]')", "document.activeElement.selectionStart === 0 && document.activeElement.selectionEnd === document.activeElement.value.length"]
         let allChecks = checks + trayChecks
         func next(_ index: Int) {
@@ -567,15 +567,15 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { timer in
                 let target = self.trayTargets.first { $0["id"] as? String == firstID }
                 let current = target?["loginMode"] as? String ?? "web"
-                let expected = mode == "cloudcli" ? self.tr("切换为 SSH 登录", "Switch to SSH sign-in") : mode == "ssh" ? self.tr("切换为网页桌面登录", "Switch to web desktop sign-in") : self.tr("切换为 ClaudeWeb 登录", "Switch to ClaudeWeb sign-in")
+                let expected = mode == "cloudcli" ? self.tr("切换为 SSH 登录", "Switch to SSH sign-in") : self.tr("切换为 ClaudeWeb 登录", "Switch to ClaudeWeb sign-in")
                 if current == mode && self.trayPending.isEmpty && !self.trayRefreshing && change.title == expected { timer.invalidate(); done(); return }
                 waited += 1; if waited > 100 { timer.invalidate(); self.finishTests(error: "Tray switch did not change the application") }
             }
         }
-        switched("cloudcli") { switched("ssh") { switched("web") {
+        switched("ssh") { switched("cloudcli") {
             guard self.window.isVisible, self.item.menu == nil else { self.finishTests(error: "Tray switch changed the window or menu anchor"); return }
-            self.testResults.append("tray switch follows WebDesktop ClaudeWeb Terminal and relabels itself"); next(0)
-        } } }
+            self.testResults.append("tray switch follows ClaudeWeb Terminal and relabels itself"); next(0)
+        } }
     }
     func saveSnapshot(_ name: String, then done: @escaping () -> Void) {
         web.takeSnapshot(with: nil) { image, error in
@@ -640,7 +640,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMess
             ("a collapsed card's buttons cannot take focus and an expanded card's can", "const card=document.querySelector('.card'),head=card.querySelector('.card-head'),inner=card.querySelector('.accordion>div'),action=inner.querySelector('button');const hidden=await until(()=>getComputedStyle(inner).visibility==='hidden');action.focus();const closed=document.activeElement!==action;head.click();action.focus();const open=document.activeElement===action;action.blur();head.click();const hiddenAgain=await until(()=>getComputedStyle(inner).visibility==='hidden');return hidden&&closed&&open&&hiddenAgain;", nil),
             ("the list updates while a card holds focus, keeps that focus and is not rebuilt without a change", "await wait(200);const first=document.querySelector('.card'),head=first.querySelector('.card-head');head.focus();window.cmcpTest.resendState();const same=document.querySelector('.card')===first&&document.activeElement===head;const connect=first.querySelector('.actions .connect');connect.focus();const key=connect.dataset.focusKey;window.cmcpTest.relabelFirst('Renamed');const now=document.activeElement,card=document.querySelector('.card');return same&&card!==first&&card.querySelector('strong').textContent==='Renamed'&&now!==connect&&now.dataset.focusKey===key&&card.contains(now);", nil),
             ("a change waits for a card's slide and is applied on the next refresh", "document.activeElement.blur();const first=document.querySelector('.card');first.querySelector('.card-head').click();window.cmcpTest.relabelFirst('Held back');const held=document.querySelector('.card')===first&&first.querySelector('strong').textContent!=='Held back';await wait(200);window.cmcpTest.relabelFirst('Held back');const card=document.querySelector('.card'),applied=card.querySelector('strong').textContent==='Held back'&&card.classList.contains('expanded');card.querySelector('.card-head').click();await wait(200);await window.cmcpTest.refreshNow();const label=document.querySelector('.card strong').textContent;return held&&applied&&label!=='Held back'&&label!=='Renamed';", nil),
-            ("the editor has three categories and the SSH page follows the chosen method", "window.cmcpTest.showEditor();const tabs=[...document.querySelectorAll('.settings-nav button')];tabs[2].click();await wait(230);const rows=[...document.querySelectorAll('.edit-row')],off=document.querySelector('.edit-row.off');const ok=tabs.length===3&&tabs[2].classList.contains('chosen')&&rows.length===15&&!!off&&off.querySelector('input').disabled&&rows.every(row=>row.getBoundingClientRect().right<=window.innerWidth&&row.scrollWidth<=row.clientWidth+1)&&document.body.scrollWidth<=window.innerWidth;return ok||JSON.stringify({tabs:tabs.length,rows:rows.map(row=>[row.scrollWidth,row.clientWidth]),body:document.body.scrollWidth,width:window.innerWidth});", "mac-editor-ssh.png"),
+            ("the editor has three categories and the SSH page follows the chosen method", "window.cmcpTest.showEditor();const tabs=[...document.querySelectorAll('.settings-nav button')];tabs[2].click();await wait(230);const rows=[...document.querySelectorAll('.edit-row')],off=document.querySelector('.edit-row.off');const ok=tabs.length===3&&tabs[2].classList.contains('chosen')&&rows.length===16&&!!off&&off.querySelector('input').disabled&&rows.every(row=>row.getBoundingClientRect().right<=window.innerWidth&&row.scrollWidth<=row.clientWidth+1)&&document.body.scrollWidth<=window.innerWidth;return ok||JSON.stringify({tabs:tabs.length,rows:rows.map(row=>[row.scrollWidth,row.clientWidth]),body:document.body.scrollWidth,width:window.innerWidth});", "mac-editor-ssh.png"),
             ("the general page of the editor fits and keeps its footer", "const tabs=[...document.querySelectorAll('.settings-nav button')];tabs[0].click();await wait(230);const rows=[...document.querySelectorAll('.edit-row')];const ok=rows.length===4&&rows.every(row=>row.scrollWidth<=row.clientWidth+1)&&!!document.querySelector('.form-footer button.primary');return ok||JSON.stringify(rows.map(row=>[row.scrollWidth,row.clientWidth]));", "mac-editor-general.png"),
             ("a card on SSH offers the terminal and shows its address", "document.querySelector('.form-footer button').click();window.cmcpTest.sshFirst();const card=document.querySelector('.card');card.querySelector('.card-head').focus();const connect=card.querySelector('.connect');return card.querySelector('.url').textContent==='192.0.2.9'&&card.querySelector('.card-app-choice').textContent.trim()==='Terminal'&&card.querySelector('.card-route-choice .select-box').getAttribute('aria-disabled')!=='true'&&card.querySelector('.card-route-choice').textContent.trim()==='SSH'&&!connect.classList.contains('primary')&&card.querySelector('.state-label').textContent.startsWith('Terminal · ')&&document.body.scrollWidth<=window.innerWidth||JSON.stringify({url:card.querySelector('.url').textContent,body:document.body.scrollWidth,width:window.innerWidth});", "mac-home-ssh.png"),
             ("the list returns to the saved devices", "await window.cmcpTest.refreshNow();return document.querySelector('.url').textContent!=='192.0.2.9';", nil)

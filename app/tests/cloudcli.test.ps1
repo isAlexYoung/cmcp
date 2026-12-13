@@ -11,7 +11,7 @@ try{
     $cipher=Protect-Text 'CLOUDCLI-TEST-SECRET'
     Write-Utf8File (Join-Path $fixtureRoot 'cloudcli-logins.json') (@{schema=1;logins=@(@{name='device';url='https://desktop-claude.example.com';secret=$cipher;autoLogin=$true})}|ConvertTo-Json -Depth 6)
     $targets=@(Get-ConnectionTargets)
-    Check ($targets.Count -eq 2) 'desktop and ClaudeWeb expand into two independent connection profiles'
+    Check ($targets.Count -eq 1) 'legacy desktop profiles are no longer activated alongside ClaudeWeb'
     $cloud=@($targets|Where-Object name -eq 'cloudcli:device')[0]
     Check ($cloud.authMode -eq 'cloudcli' -and $cloud.autoLogin) 'ClaudeWeb keeps its own protocol and automatic sign-in choice'
     Check ((Unprotect-Text $cloud.password) -ceq 'CLOUDCLI-TEST-SECRET') 'the password helper can decrypt a ClaudeWeb current-user credential'

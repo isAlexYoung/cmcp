@@ -144,26 +144,6 @@ namespace CMCP {
         void BuildConnect(){
             BuildNetwork();
             {
-            var web=AddSection("网页桌面");
-            var browsers=Browsers.Detect();
-            var choices=new List<KeyValuePair<string,string>>{new KeyValuePair<string,string>("","系统默认浏览器")};
-            choices.AddRange(browsers.Select(b=>new KeyValuePair<string,string>(b.Id,b.Label)));
-            var browser=new DropdownField(choices.ToArray()){Font=sheet.Font,Size=new Size(216,36),Colors=colors};
-            // Each browser shows its own program icon; the default shows the program Windows uses now.
-            var preset=Browsers.IconOf(Browsers.DefaultProgram(),20);if(preset!=null)browser.Images[""]=preset;
-            foreach(var b in browsers){var image=Browsers.IconOf(b.Path,20);if(image!=null)browser.Images[b.Id]=image;}
-            Func<BrowserChoice> chosen=()=>browsers.FirstOrDefault(b=>b.Id==settings.browser);
-            browser.Chosen+=key=>Commit(s=>s.browser=key);
-            refresh.Add(delegate{browser.Value=chosen()==null?"":chosen().Id;browser.AccessibleName=L.Text("浏览器");browser.Invalidate();});
-            AddRow(web,"浏览器","打开网页桌面时使用的浏览器。这里只列出这台电脑已安装的浏览器。",browser);
-            // A page in the system default browser is a tab of the user's own window, which CMCP cannot close.
-            var closeWeb=Switch("断开连接后关闭网页",()=>settings.closeWeb&&chosen()!=null,(s,on)=>s.closeWeb=on);
-            refresh.Add(delegate{closeWeb.Enabled=chosen()!=null;});
-            AddRow(web,()=>L.Text("断开连接后关闭网页"),()=>chosen()==null?L.Text("系统默认浏览器打开的网页 CMCP 无法关闭。请先在上面选择具体的浏览器。")
-                :String.Format(L.Text("网页在 CMCP 单独打开的 {0} 窗口中显示，断开连接时关闭这个窗口。这个窗口的登录状态与平时的浏览器分开，第一次需要登录一次。"),chosen().Label),closeWeb);
-            web.Rows[web.Rows.Count-1].Dim=()=>chosen()==null;
-            }
-            {
             var web=AddSection("ClaudeWeb");
             var browsers=Browsers.Detect();
             var choices=new List<KeyValuePair<string,string>>{new KeyValuePair<string,string>("","系统默认浏览器")};

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {markChosen,MENU_MS,menuKey,menuPlace,pageDirection,revealGuard,REVEAL_MS,turn,wheelScroll} from '../ui/motion.js';
+import {edgeScrollSpeed,markChosen,MENU_MS,menuKey,menuPlace,pageDirection,revealGuard,REVEAL_MS,turn,wheelScroll} from '../ui/motion.js';
 
 const css=fs.readFileSync(new URL('../ui/style.css',import.meta.url),'utf8');
 const app=fs.readFileSync(new URL('../ui/app.js',import.meta.url),'utf8');
@@ -90,6 +90,29 @@ test('wheel notches accumulate through the animation and stop at the last card',
   advance(180);
   assert.equal(read(),280);
   assert.equal(scroller.active(),false);
+});
+
+test('a new notch starts smoothly and reversing drops forward momentum',()=>{
+  const {scroller,advance,read}=scrollFixture(3000);
+  scroller.wheel(wheel(120),500);
+  advance(70);
+  const first=read();
+  scroller.wheel(wheel(120),500);
+  advance(10);
+  assert.ok(read()-first>0&&read()-first<15);
+  const pivot=read();
+  scroller.wheel(wheel(-120),500);
+  advance(16);
+  assert.ok(read()<pivot);
+  advance(180);
+  assert.equal(read(),0);
+});
+
+test('dragging near an edge scrolls faster at the edge and stops in the middle',()=>{
+  assert.equal(edgeScrollSpeed(250,70,500),0);
+  assert.ok(edgeScrollSpeed(70,70,500)<edgeScrollSpeed(120,70,500));
+  assert.equal(edgeScrollSpeed(0,70,500),-edgeScrollSpeed(500,70,500));
+  assert.ok(edgeScrollSpeed(470,70,500)>0);
 });
 
 test('trackpad deltas stay native and an external scroll cancels pending wheel motion',()=>{

@@ -1,6 +1,10 @@
 ﻿param([string]$StateDirectory = '', [string]$WorkerName = '')
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path $PSScriptRoot -Parent) 'common.ps1')
+# These fixtures exercise the previous format's storage and revision guarantees.
+# Production discovery (including exclusion of these records) is tested by cloudcli.test.ps1.
+function Get-ConnectionTargets { Get-CloudTargets }
+
 if ($WorkerName) {
     $script:StateDir = $StateDirectory
     $script:TargetsFile = Join-Path $StateDirectory 'cloudpc-targets.json'

@@ -40,14 +40,14 @@ namespace CMCP {
         internal string CloudKind="";
         internal bool SelfHostedCloud {get{return CloudActive&&CloudCliKinds.UsesSshTools(CloudKind);}}
         internal bool SetupOffered {get{return CloudActive&&!SshActive&&CloudKind!=CloudCliKinds.WebDesktop&&(Ssh!=null||CloudCliKinds.UsesSshTools(CloudKind));}}
-        internal bool SetupRunning;
+        internal bool SetupRunning,Deploying;
         // Only the card's own button changes here; a running web connection is not touched.
         internal bool SshActive { get { return Preference.loginMode=="ssh"||(Preference.loginMode!="web"&&Preference.loginMode!="cloudcli"&&Ssh!=null&&(Ssh.active||Target.Url.Length==0)); } }
         internal string SshAddress {get{return Ssh==null?"":Ssh.Address;}}
         internal string Address {get{return SshActive||TunnelActive?(Ssh==null?"":Ssh.host):Connection.Url;}}
         internal readonly CardIcon IconNote=new CardIcon();
         internal string Caption { get { return Preference.label.Length>0?Preference.label:Preference.hideAddress?L.Text("未命名设备"):Target.Url.Length>0?new Uri(Target.Url).Host:Cloud!=null?new Uri(Cloud.url).Host:Ssh!=null?Ssh.host:Target.Name; } }
-        internal readonly DropdownField AppChoice=new DropdownField(new[]{new System.Collections.Generic.KeyValuePair<string,string>("web","WebDesktop"),new System.Collections.Generic.KeyValuePair<string,string>("cloudcli","ClaudeWeb"),new System.Collections.Generic.KeyValuePair<string,string>("ssh","Terminal")}){AccessibleName="打开对象"};
+        internal readonly DropdownField AppChoice=new DropdownField(new[]{new System.Collections.Generic.KeyValuePair<string,string>("cloudcli","ClaudeWeb"),new System.Collections.Generic.KeyValuePair<string,string>("ssh","Terminal")}){AccessibleName="打开对象"};
         internal readonly DropdownField RouteChoice=new DropdownField(new[]{new System.Collections.Generic.KeyValuePair<string,string>("url","网址直连"),new System.Collections.Generic.KeyValuePair<string,string>("ssh","SSH 隧道")}){AccessibleName="连接方式"};
         internal event Action<TargetCard,string> AppChosen,RouteChosen;
         internal readonly ModernButton LoginSwitch=new ModernButton{Glyph="swap",Neutral=true,AccessibleName="切换登录方式"};
@@ -58,12 +58,12 @@ namespace CMCP {
         internal readonly ModernButton Toggle=new ModernButton{Glyph="chevron",AccessibleName="展开连接详情"};
         internal readonly ConnectionDetails Details=new ConnectionDetails();
         internal readonly Label StatusText=new Label{TextAlign=ContentAlignment.MiddleRight,AutoEllipsis=true};
-        internal event Action<TargetCard> SwitchRequested, SelectedCard, EditRequested, CopyRequested, DeleteRequested, ConnectRequested, OpenRequested, StopRequested, LogsRequested, SetupRequested;
+        internal event Action<TargetCard> SwitchRequested, SelectedCard, EditRequested, CopyRequested, DeleteRequested, ConnectRequested, OpenRequested, StopRequested, LogsRequested, SetupRequested, DeployRequested;
         internal event Action<TargetCard,int> MoveRequested;
         readonly LocalToolTip tips=new LocalToolTip();
         internal Func<TargetCard,bool,bool> AnimateExpansion;
         Bitmap icon;
-        bool hovered, keyboardFocus, changingHover, dragArmed;
+        bool hovered, keyboardFocus, changingHover, dragArmed, dragged;
         Point dragStart;
         SnapshotOverlay hoverTransition;
         internal bool HoverAnimating{get{return hoverTransition!=null;}}
@@ -90,9 +90,10 @@ namespace CMCP {
             Details.Open.Click+=delegate{if(OpenRequested!=null)OpenRequested(this);};
             Details.Stop.Click+=delegate{if(StopRequested!=null)StopRequested(this);};
             Details.Logs.Click+=delegate{if(LogsRequested!=null)LogsRequested(this);};
+            Details.Deploy.Click+=delegate{if(DeployRequested!=null)DeployRequested(this);};
             Details.Setup.Click+=delegate{if(SetupRequested!=null)SetupRequested(this);};
             tips.SetToolTip(Details.Setup,"通过 SSH 检查 VPS，只补上缺少的 Claude CLI 和 MCP 条目");
-            tips.SetToolTip(LoginSwitch,"切换登录方式：网页桌面 / ClaudeWeb / SSH");
+            tips.SetToolTip(LoginSwitch,"切换登录方式：ClaudeWeb / SSH");
             tips.SetToolTip(Edit,"编辑名称、备注、图标和登录方式");
                         tips.SetToolTip(Delete,"删除这一台设备，其他连接保持不变");
             tips.SetToolTip(Toggle,"展开 / 收起详情");
@@ -170,14 +171,16 @@ namespace CMCP {
             Edit.Enabled=Delete.Enabled=!BusyConnect&&!BusyStop;
             Details.Stop.Enabled=!BusyStop;Details.Open.Enabled=!BusyStop;
             string shown=SshActive?(SshStopping?"正在停止":SshState=="ready"?"已连接":SshState=="failed"?"连接异常":SshState=="recovering"?"正在恢复":SshState.Length>0?"连接中":"已停止"):BusyStop?"正在停止":(Connection.State=="recovering"||Connection.State=="unstable")?"正在恢复":connecting&&!connected&&!LocalState.WaitingClaudeWeb(Connection.State)?"连接中":LocalState.Caption(Connection.State);
-            StatusText.Text=(SshActive?"Terminal":CloudActive?"ClaudeWeb":"WebDesktop")+" · "+L.Text(shown);StatusText.AccessibleName=StatusText.Text;
+            StatusText.Text=(SshActive?"Terminal":"ClaudeWeb")+" · "+L.Text(shown);StatusText.AccessibleName=StatusText.Text;
             tips.SetToolTip(Connect,connected?"点击停止此设备的连接":connecting?"连接中；可点击停止，或展开详情打开网页登录":"点击启动这一台设备");
             Connect.AccessibleName=L.Text(Connect.Text)+" · "+Connection.Url;
             Details.Stop.Text=BusyStop?"正在停止":"停止连接";
-            LoginSwitch.Text=SshActive?"SSH":CloudActive?"ClaudeWeb":"网页桌面";LoginSwitch.Enabled=!BusyStop;
-            Details.Open.Text=SshActive?"打开终端":CloudActive?"打开 ClaudeWeb":"打开云电脑";Details.Open.Glyph=SshActive?"terminal":CloudActive?"web":"monitor";
-            Details.Stop.Visible=true;Details.Logs.Visible=Connection.Url.Length>0;
-            bool setup=SetupOffered;if(Details.SetupShown!=setup){Details.SetupShown=setup;if(Expanded){Height=FinalHeight;PerformLayout();}}Details.Setup.Enabled=!SetupRunning&&!BusyStop;
+            LoginSwitch.Text=SshActive?"SSH":"ClaudeWeb";LoginSwitch.Enabled=!BusyStop;
+            Details.Open.Text=SshActive?"打开终端":"打开 ClaudeWeb";Details.Open.Glyph=SshActive?"terminal":"globe";
+            Details.Stop.Visible=true;Details.Logs.Visible=true;
+            bool setup=SetupOffered;if(Details.SetupShown!=setup){Details.SetupShown=setup;if(Expanded){Height=FinalHeight;PerformLayout();}}Details.Setup.Enabled=!SetupRunning&&!BusyStop&&!Deploying;
+            Details.Deploy.Visible=true;Details.Deploy.Enabled=!SetupRunning&&!BusyStop;
+            Details.Deploy.Text=Deploying?"查看搭建进度":"点击搭建 ClaudeWeb";Details.Deploy.Colors=Colors;Details.Deploy.BackColor=Details.BackColor;
             Details.Channel=SelfHostedCloud&&SshState.Length>0?(SshState=="ready"?"已连接":SshState=="failed"?"连接异常":SshState=="recovering"?"正在恢复":"连接中"):null;
             tips.SetToolTip(Copy,SshActive?"复制 IP":"复制设备地址");Copy.AccessibleName=L.Text(SshActive?"复制 IP":"复制设备地址");
             if(SshActive){
@@ -186,7 +189,8 @@ namespace CMCP {
                 Details.Stop.Enabled=SshState.Length>0&&!SshStopping;Details.Stop.Text=SshStopping?"正在停止":"停止连接";
             }
             AppChoice.ChoiceVisible=key=>key!="ssh"||SshActive||TunnelActive;
-            AppChoice.Value=SshActive?"ssh":CloudActive?"cloudcli":"web";RouteChoice.DisplayOverride=SshActive?"SSH":null;RouteChoice.Value=SshActive||TunnelActive?"ssh":"url";RouteChoice.Enabled=!BusyStop;AppChoice.Enabled=!BusyStop;AppChoice.Invalidate();RouteChoice.Invalidate();
+            AppChoice.Value=SshActive?"ssh":"cloudcli";RouteChoice.DisplayOverride=SshActive?"SSH":null;RouteChoice.Value=SshActive||TunnelActive?"ssh":"url";RouteChoice.Enabled=!BusyStop;AppChoice.Enabled=!BusyStop;AppChoice.Invalidate();RouteChoice.Invalidate();
+            if(Deploying){Edit.Enabled=Delete.Enabled=Connect.Enabled=AppChoice.Enabled=RouteChoice.Enabled=false;}
             Details.PerformLayout();LoginSwitch.Invalidate();Details.Open.Invalidate();
             Connect.Invalidate();StatusText.Invalidate();
         }
@@ -199,12 +203,12 @@ namespace CMCP {
         }
 
         void SetHover(bool value) {
-            if(changingHover)return;
+            var list=Parent as CardList;
+            if(changingHover||list!=null&&(list.Gliding||list.Sorting))return;
             if(hovered==value&&StatusText.Visible==!value&&AppChoice.Visible==value&&RouteChoice.Visible==value&&Connect.Visible==value&&Edit.Visible==value&&Copy.Visible==value&&Delete.Visible==value)return;
             changingHover=true;
             Rectangle area=Compact?Rectangle.FromLTRB(20,96,Width-20,148):Rectangle.FromLTRB(110,20,Width-64,96);
-            var list=Parent as CardList;
-            bool animate=(list==null||!list.Gliding)&&Motion.Enabled&&IsHandleCreated&&Visible&&area.Width>0&&area.Height>0;
+            bool animate=Motion.Enabled&&IsHandleCreated&&Visible&&area.Width>0&&area.Height>0;
             Bitmap before=null;
             if(animate&&hoverTransition!=null&&hoverTransition.Bounds==area)before=hoverTransition.CurrentPicture();
             if(hoverTransition!=null)hoverTransition.Finish();
@@ -240,29 +244,45 @@ namespace CMCP {
         protected override void OnMouseEnter(EventArgs e) {base.OnMouseEnter(e);SetHover(true);}
         protected override void OnMouseLeave(EventArgs e) {base.OnMouseLeave(e);QueuePointerCheck();}
         protected override void OnMouseDown(MouseEventArgs e) {
+            var list=Parent as CardList;
+            if(list!=null&&list.Gliding)list.CancelWheel();
             base.OnMouseDown(e);SelectCard();keyboardFocus=false;
-            dragStart=e.Location;dragArmed=e.Button==MouseButtons.Left&&e.X<42&&e.Y<HeaderHeight;
+            dragged=false;dragStart=e.Location;dragArmed=e.Button==MouseButtons.Left&&e.X<50&&e.Y<HeaderHeight;
         }
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);SetHover(true);
             var list=Parent as CardList;
             if(list==null)return;
-            if(dragArmed&&e.Button==MouseButtons.Left&&(Math.Abs(e.X-dragStart.X)>8||Math.Abs(e.Y-dragStart.Y)>8)){
-                dragArmed=false;Capture=true;list.BeginSort(this,list.PointToClient(PointToScreen(dragStart)).Y);
+            if(list.IsDragging(this)){
+                if((e.Button&MouseButtons.Left)==0)list.EndSort(true);
+                return;
             }
-            if(list.Sorting&&Capture)list.MoveSort(list.PointToClient(PointToScreen(e.Location)).Y);
+            Cursor=e.X<50&&e.Y<HeaderHeight?Cursors.Hand:Cursors.Default;
+            if(dragArmed&&e.Button==MouseButtons.Left&&(Math.Abs(e.X-dragStart.X)>=4||Math.Abs(e.Y-dragStart.Y)>=4)){
+                dragArmed=false;dragged=true;Capture=true;
+                if(!Capture)return;
+                Cursor=Cursors.SizeNS;
+                list.BeginSort(this,Top+dragStart.Y,true);
+            }
+        }
+        internal void ReleaseDrag(){
+            dragArmed=false;dragged=true;Capture=false;Cursor=Cursors.Default;QueuePointerCheck();
         }
         protected override void OnMouseUp(MouseEventArgs e) {
             base.OnMouseUp(e);
             if(e.Button!=MouseButtons.Left)return;
             var list=Parent as CardList;
-            if(list!=null&&list.Sorting){list.EndSort(true);Capture=false;dragArmed=false;return;}
+            if(list!=null&&list.IsDragging(this)){
+                list.MoveSort(list.PointToClient(PointToScreen(e.Location)).Y);
+                list.EndSort(true);
+            }
+            if(dragged){dragged=false;return;}
             bool grip=dragArmed;dragArmed=false;
             if(!grip&&e.Y<HeaderHeight&&e.X<Width-64){
                 SetExpanded(!Expanded,true);
             }
         }
-        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);var list=Parent as CardList;if(!Capture&&list!=null&&list.Sorting)list.EndSort(false);}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);var list=Parent as CardList;if(!Capture){dragArmed=false;if(list!=null&&list.IsDragging(this))list.EndSort(false);}}
         internal void TestCardClick(int x,int y){OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,x,y,0));}
         protected override bool ProcessCmdKey(ref Message m,Keys keys) {
             var list=Parent as CardList;

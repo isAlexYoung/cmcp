@@ -106,6 +106,10 @@ async function desktop(t) {
   const state={pong:true,session:'',logins:0,upgrades:0,sockets:[],requests:0,setups:0};
   const server=http.createServer(async(req,res)=>{
     state.requests++;
+    if(state.standalone&&req.url==='/api/auth/cmcp'){
+      res.setHeader('Content-Type','application/json');
+      return res.end(JSON.stringify({protocol:'claudeweb-cmcp',version:1}));
+    }
     const chunks=[]; for await (const c of req) chunks.push(c);
     res.setHeader('content-type','application/json');
     if (req.url==='/api/auth/login') {
@@ -263,8 +267,9 @@ for (const phase of ['protocol probe','legacy login']) {
   });
 }
 
-test('real server process honors target switches without changing backend PID or the other desktop', {timeout:40000}, async t=>{
+test('real server process honors target switches without changing backend PID or the other ClaudeWeb device', {timeout:40000}, async t=>{
   const a=await desktop(t),b=await desktop(t);
+  for(const fixture of [a,b])fixture.state.standalone=true;
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mcp-multi-server-')),state=path.join(dir,'ClaudeLocalMcp');fs.mkdirSync(state);
   const write=async(name,data)=>{
     const file=path.join(state,name);fs.writeFileSync(file+'.tmp',JSON.stringify(data));
@@ -275,7 +280,8 @@ test('real server process honors target switches without changing backend PID or
   };
   await write('config.json',{token:randomBytes(32).toString('hex'),roots:[dir]});
   await write('cloudpc-targets.json',[{name:'A',url:a.url,authMode:'shared-browser'},{name:'B',url:b.url,authMode:'shared-browser'}]);
-  const enable=(aa,bb)=>write('target-controls.json',{schema:1,targets:[{name:'A',enabled:aa,revision:aa?'A-on':'A-off'},{name:'B',enabled:bb,revision:'B-on'}]});
+  await write('cloudcli-logins.json',{schema:1,logins:[{name:'A',url:a.url,autoLogin:false},{name:'B',url:b.url,autoLogin:false}]});
+  const enable=(aa,bb)=>write('target-controls.json',{schema:1,targets:[{name:'cloudcli:A',enabled:aa,revision:aa?'A-on':'A-off'},{name:'cloudcli:B',enabled:bb,revision:'B-on'}]});
   await enable(true,false);
   const env={...process.env,LOCALAPPDATA:dir,CMCP_STATE_DIR:state};for(const name of ['HTTPS_PROXY','https_proxy','ALL_PROXY','all_proxy']) delete env[name];
   const child=spawn(process.execPath,[fileURLToPath(new URL('../server.mjs',import.meta.url))],{env,windowsHide:true,stdio:['ignore','ignore','pipe']});
@@ -292,22 +298,18 @@ test('real server process honors target switches without changing backend PID or
   assert.equal(b.state.requests,0);
   const pid=read('browser-entries.json').pid;
   assert.equal(pid,child.pid,error);
-  await signIn(read('browser-entries.json').targets[0]);
-  await until(()=>a.state.setups===1);
+  assert.equal(read('browser-entries.json').targets[0].name,'cloudcli:A');
   await enable(true,true);
   await until(()=>read('browser-entries.json')?.targets.length===2,15000);
-  await signIn(read('browser-entries.json').targets.find(x=>x.name==='B'));
-  await until(()=>b.state.setups===1);
-  const socketB=b.state.sockets[0],sessionB=b.state.session;
+  const launch=read('browser-entries.json').targets.find(x=>x.name==='cloudcli:B').launchUrl;
+  assert.equal((await fetch(launch)).status,200);
   await enable(false,true);
-  await until(()=>read('link-status.json')?.targets.A?.state==='stopped' && a.state.sockets[0].readyState===3);
-  assert.equal(read('browser-entries.json').pid,pid);assert.equal(b.state.upgrades,1);assert.equal(b.state.session,sessionB);
-  socketB.send(JSON.stringify({t:'req',id:'B-survives',msg:{jsonrpc:'2.0',id:88,method:'tools/list'}}));
-  await until(()=>b.state.reply?.id==='B-survives');
-  assert.ok(b.state.reply.msg.result.tools.some(x=>x.name==='read_file'));
-  assert.equal(b.state.logins,1);assert.equal(child.exitCode,null);
+  await until(()=>read('browser-entries.json')?.targets.length===1&&read('browser-entries.json').targets[0].name==='cloudcli:B');
+  assert.equal(read('browser-entries.json').pid,pid);
+  assert.equal(read('browser-entries.json').targets[0].launchUrl,launch);
+  assert.equal((await fetch(launch)).status,200);
+  assert.equal(child.exitCode,null);
 });
-
 
 test('soft network recovery keeps the managed setup lease, browser session and tool connection', {timeout:6000}, async t=>{
   const d=await desktop(t),status=board();let setups=0;

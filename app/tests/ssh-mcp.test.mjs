@@ -18,14 +18,14 @@ const login={host:'203.0.113.2',port:2222,username:'root',method:'password',secr
 async function until(check){const start=Date.now();while(!await check()){if(Date.now()-start>5000)throw Error('condition timeout');await delay(10);}}
 const frame=value=>Buffer.from('CPCMCP1:'+Buffer.from(JSON.stringify(value)).toString('base64')+'\n');
 class RelayPipe extends EventEmitter {
-  constructor(){super();this.readyState=1;this.bufferedAmount=0;this.messages=[];this.parts=[];queueMicrotask(()=>this.emit('message',frame({t:'ready'}),true));}
+  constructor({welcome=true,pong=true}={}){super();this.welcome=welcome;this.pong=pong;this.readyState=1;this.bufferedAmount=0;this.messages=[];this.parts=[];queueMicrotask(()=>this.emit('message',frame({t:'ready'}),true));}
   send(text){
     const envelope=JSON.parse(text);if(envelope.t==='kill'){this.close();return;}
     const packet=JSON.parse(envelope.d.slice(8));
-    if(packet.t==='ping'){this.emit('message',frame({t:'pong'}),true);return;}
+    if(packet.t==='ping'){if(this.pong)this.emit('message',frame({t:'pong'}),true);return;}
     if(packet.t!=='data')return;
     this.parts.push(packet.data);this.emit('message',frame({t:'ack',id:packet.id,n:packet.n}),true);
-    if(packet.end){const msg=JSON.parse(Buffer.from(this.parts.join(''),'base64'));this.parts=[];this.messages.push(msg);if(msg.t==='hello')this.emit('message',frame({t:'welcome'}),true);}
+    if(packet.end){const msg=JSON.parse(Buffer.from(this.parts.join(''),'base64'));this.parts=[];this.messages.push(msg);if(msg.t==='hello'&&this.welcome)this.emit('message',frame({t:'welcome'}),true);}
   }
   request(msg){this.emit('message',frame(msg),true);}
   close(){if(this.readyState===3)return;this.readyState=3;queueMicrotask(()=>this.emit('close',1000,'closed'));}
@@ -127,6 +127,50 @@ test('SSH authentication failure pauses instead of retrying a saved password',as
     calls++;const p=new RelayPipe();queueMicrotask(()=>{p.emit('error',Object.assign(Error('SSH auth failed'),{code:'SSH_AUTH'}));p.close();});return p;
   }});
   assert.equal(calls,1);assert.ok(states.includes('failed'));
+});
+
+test('a relay that sends ready but never finishes its handshake is closed and retried',async t=>{
+  const controller=new AbortController(),pipes=[],states=[];
+  const task=startSshMcp({key:'device',catalog:{tools:[]},forward:async()=>({}),signal:controller.signal,
+    welcomeTimeoutMs:30,retryDelay:1,status:state=>states.push(state),
+    transport:()=>{const pipe=new RelayPipe({welcome:pipes.length>0});pipes.push(pipe);return pipe;}});
+  t.after(async()=>{controller.abort();await task;});
+  await until(()=>states.includes('ready'));
+  assert.equal(pipes.length,2);
+  assert.equal(pipes[0].readyState,3);
+  assert.ok(states.includes('recovering'));
+  assert.equal(states.filter(state=>state==='ready').length,1);
+  await delay(50);
+  assert.equal(pipes.length,2,'the completed handshake cancels its timeout');
+});
+
+test('a busy relay retries automatically while remote configuration failures stay terminal',async t=>{
+  const controller=new AbortController(),pipes=[],states=[];
+  const task=startSshMcp({key:'device',catalog:{tools:[]},forward:async()=>({}),signal:controller.signal,
+    retryDelay:1,status:state=>states.push(state),transport:()=>{
+      const pipe=new RelayPipe({welcome:pipes.length>0});pipes.push(pipe);
+      if(pipes.length===1)queueMicrotask(()=>pipe.request({t:'error',code:'RELAY_BUSY',error:'old relay still exiting'}));
+      return pipe;
+    }});
+  t.after(async()=>{controller.abort();await task;});
+  await until(()=>states.includes('ready'));
+  assert.equal(pipes.length,2);
+  assert.equal(pipes[0].readyState,3);
+  assert.ok(states.includes('recovering'));
+  assert.ok(!states.includes('failed'));
+});
+
+test('lost MCP heartbeats close the old route and reconnect without another tool execution',async t=>{
+  const controller=new AbortController(),pipes=[],states=[];
+  let executions=0;
+  const task=startSshMcp({key:'device',catalog:{tools:[]},forward:async()=>{executions++;return {};},signal:controller.signal,
+    retryDelay:1,heartbeatMs:10,silenceMs:40,status:state=>states.push(state),
+    transport:()=>{const pipe=new RelayPipe({pong:pipes.length>0});pipes.push(pipe);return pipe;}});
+  t.after(async()=>{controller.abort();await task;});
+  await until(()=>states.filter(state=>state==='ready').length===2);
+  assert.equal(pipes[0].readyState,3);
+  assert.ok(states.includes('recovering'));
+  assert.equal(executions,0);
 });
 
 test('a remote takeover pauses this SSH worker instead of fighting the other computer',{timeout:5000},async t=>{

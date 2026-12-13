@@ -62,7 +62,7 @@ namespace CMCP {
                 check(editor.ValidateFields(),"the device editor accepts a ClaudeWeb-only device with automatic sign-in");
                 editor.Save.PerformClick();Wait();var card=form.Cards.Values.FirstOrDefault(c=>c.Caption=="CLI work");
                 check(form.Editor==null&&card!=null&&card.CloudActive&&card.Cloud!=null&&form.Cards.Count==3,"adding ClaudeWeb alone creates one card and selects its own sign-in mode");
-                if(card!=null){check(card.Address=="https://cloudcli.example.com"&&card.Details.Open.Text=="打开 ClaudeWeb","ClaudeWeb cards copy and display their own address and open action");form.SwitchLogin(card);Wait();check(card.SshActive,"ClaudeWeb can select SSH even before SSH details are saved");form.SwitchLogin(card);Wait();check(!card.SshActive&&!card.CloudActive,"the third switch returns to the desktop profile without removing ClaudeWeb");}
+                if(card!=null){check(card.Address=="https://cloudcli.example.com"&&card.Details.Open.Text=="打开 ClaudeWeb","ClaudeWeb cards copy and display their own address and open action");form.SwitchLogin(card);Wait();check(card.SshActive,"ClaudeWeb can select SSH even before SSH details are saved");form.SwitchLogin(card);Wait();check(!card.SshActive&&card.CloudActive,"the second switch returns to ClaudeWeb");}
                 form.Close();
             }
             File.WriteAllText(CloudCliStore.PathFor(directory),"{broken");var broken=CloudCliStore.Load(directory);bool refused=false;try{broken.Save(directory);}catch(IOException){refused=true;}check(broken.ReadError&&refused&&File.ReadAllText(CloudCliStore.PathFor(directory))=="{broken","damaged ClaudeWeb settings are preserved rather than replaced");

@@ -1,4 +1,5 @@
-import {acquireWebTunnel} from '../app/ssh-web.mjs';
+import {installClaudeWeb} from '../app/claudeweb-install.mjs';
+import {acquireWebTunnel,tunnelName} from '../app/ssh-web.mjs';
 import {webTunnelEnvironment} from './ssh.mjs';
 import {cloudcliName,recordCloudcliKind} from '../app/cloudcli.mjs';
 import {runSetup} from '../app/cloudcli-setup.mjs';
@@ -39,7 +40,7 @@ const resources=path.join(path.dirname(fileURLToPath(import.meta.url)),'ui');
 // https://fetch.spec.whatwg.org/#port-blocking
 const browserBlockedPorts=new Set([0,1,7,9,11,13,15,17,19,20,21,22,23,25,37,42,43,53,69,77,79,87,95,101,102,103,104,109,110,111,113,115,117,119,123,135,137,139,143,161,179,389,427,465,512,513,514,515,526,530,531,532,540,548,554,556,563,587,601,636,989,990,993,995,1719,1720,1723,2049,3659,4045,4190,5060,5061,6000,6566,6665,6666,6667,6668,6669,6679,6697,10080]);
 const equal=(a,b)=>typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
-export async function createManager({directory=STATE,secrets=keychain,proxy=proxyFor,dispatcher:injected,detectShared,install,installation=currentInstallation(directory),removeCloud,version=VERSION,platform=process.platform,arch=process.arch,launchTerminal=openTerminal,terminals=detectTerminals,channelState=sshWorkerState,stopChannel=stopSshWorker,browsers=detectBrowsers,openBrowserPage=openPage,closeBrowserPages=closePages,closeTerminals=closeSessions,checkUpdate=checkRelease,prepareUpdate=downloadUpdate,startChannel,setupCloudcli=runSetup,toolSecrets,tunnelEnvironment=webTunnelEnvironment,platformLabel='macos-'+arch,capabilities,openLocal,writeAgentConfig=writeLocalAgentConfig}={}){
+export async function createManager({directory=STATE,secrets=keychain,proxy=proxyFor,dispatcher:injected,detectShared,install,installation=currentInstallation(directory),removeCloud,version=VERSION,platform=process.platform,arch=process.arch,launchTerminal=openTerminal,terminals=detectTerminals,channelState=sshWorkerState,stopChannel=stopSshWorker,browsers=detectBrowsers,openBrowserPage=openPage,closeBrowserPages=closePages,closeTerminals=closeSessions,checkUpdate=checkRelease,prepareUpdate=downloadUpdate,startChannel,setupCloudcli=runSetup,deploy=installClaudeWeb,toolSecrets,tunnelEnvironment=webTunnelEnvironment,platformLabel='macos-'+arch,capabilities,openLocal,writeAgentConfig=writeLocalAgentConfig}={}){
   const store=new ManagerState(directory,secrets),token=randomBytes(32).toString('hex'),states={};
   const networkProxy=url=>proxy(url,{preferences:store.preferences,directory});
   const dispatcher=injected||await createDispatcher({roots:store.config.roots,stateDir:directory});
@@ -86,7 +87,32 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
   const channel=id=>{const login=store.sshFor(id);if(login)Promise.resolve().then(()=>ensureChannel(login)).catch(()=>{});};
   // Per device: checking, confirm (waiting for the user), running, done. Passwords never stay here.
   const setups=new Map();
-  const setupView=id=>{const s=setups.get(id);return s?{phase:s.phase,progress:s.progress,plan:s.phase==='confirm'?{summary:s.plan.summary,steps:s.plan.steps,needsPassword:s.plan.needsPassword}:null,result:s.result||null}:{phase:'idle'};};
+  const setupView=id=>{const s=setups.get(id);return s?{phase:s.phase,progress:s.progress,...s.steps?{steps:s.steps,started:s.started,elapsed:(s.finished??Date.now())-s.started}:{},plan:s.phase==='confirm'?{summary:s.plan.summary,steps:s.plan.steps,needsPassword:s.plan.needsPassword}:null,result:s.result||null}:{phase:'idle'};};
+  const deploying=id=>setups.get(id)?.installing===true;
+  function checkIdle(id){if(deploying(id))throw Error('正在搭建 ClaudeWeb，请稍后再试。');}
+  async function beginInstall(id){
+    const saved=store.sshFor(id);
+    if(!saved)throw Error('还没有填写 SSH 信息，请编辑设备后再连接。');
+    if(['checking','confirm','running'].includes(setups.get(id)?.phase))throw Error('此设备正在处理操作，请完成后重试。');
+    const controls=store.controlMap();
+    if([cloudcliName(id),tunnelName(id,'cloudcli')].some(name=>controls.get(name)?.enabled))throw Error('请先停止此设备的 ClaudeWeb 连接，再搭建。');
+    const login={...saved};
+    const s={installing:true,steps:[],started:Date.now(),phase:'running',progress:'正在通过 SSH 搭建 ClaudeWeb…'};
+    setups.set(id,s);
+    s.task=(async()=>{
+      const binding=login.bindDomain?{domain:login.domain,zoneId:login.zoneId,accountId:login.accountId,token:await secrets('get',login.tokenRef)}:null;
+      const progress=message=>{
+        s.progress=message;
+        s.steps.push({elapsed:Date.now()-s.started,message});
+      };
+      const result=await deploy({login,binding,progress,ssh:'/usr/bin/ssh',env:tunnelEnvironment(login,directory)});
+      await store.serial(()=>store.saveInstallation(id,login,result));
+      connections.tick();
+      return {ok:true,message:'ClaudeWeb 已搭建完成，登录密码已保存，可在编辑设备中查看。',summary:[result.url||'SSH · 127.0.0.1:3001']};
+    })().then(result=>{s.result=result;},error=>{s.result={ok:false,message:error.message||'搭建未完成。'};})
+      .finally(()=>{s.finished=Date.now();s.phase='done';s.installing=false;});
+    return setupView(id);
+  }
   async function beginSetup(id){
     const login=store.sshFor(id);if(!login)throw Error('还没有填写 SSH 信息，请编辑设备后再连接。');
     if(['checking','confirm','running'].includes(setups.get(id)?.phase))return setupView(id);
@@ -105,9 +131,8 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
   const snapshot=()=>({...devices(),version,platform:platformLabel,...capabilities?{capabilities}:{},updates,terminals:terminals().map(({id,label})=>({id,label})),browsers:browsers().map(({id,label})=>({id,label}))});
   const json=(res,status,value)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(value));};
   const readBody=async req=>{let size=0;const chunks=[];for await(const chunk of req){size+=chunk.length;if(size>1024*1024)throw Error('请求过大');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');};
-  const protocol=detectShared|| (async url=>{const agent=agentFor(url,await networkProxy(url));try{return await requiresSharedSession(url,agent);}finally{agent?.destroy();}});
   const connectionName=id=>store.connectionName(id);
-  const verifyMode=input=>{if(input.expectedMode!==undefined&&store.loginMode(input.id)!==input.expectedMode)throw Error('打开对象已改变，请重试');};
+  const verifyMode=input=>{checkIdle(input.id);if(input.expectedMode!==undefined&&store.loginMode(input.id)!==input.expectedMode)throw Error('打开对象已改变，请重试');};
   const browserPreferences=id=>store.loginMode(id)==='cloudcli'?{...store.preferences,browser:store.preferences.cloudcliBrowser||'',closeWeb:store.preferences.closeCloudcli===true}:store.preferences;
   async function entry(id){const name=connectionName(id);if(!store.linkTargets().some(t=>t.name===name))throw Error(store.route(id)==='ssh'?'还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。':store.loginMode(id)==='cloudcli'?'还没有填写 ClaudeWeb 地址，请编辑设备后再连接。':'还没有填写网页桌面地址，请编辑设备后再连接。');for(let i=0;i<100;i++){if(closing)throw Error('程序正在退出');const record=connections.values().find(t=>t.name===name);if(record)return record.gateway?.launchUrl||record.url;if(!store.controlMap().get(name)?.enabled)throw Error('请先启动连接');await delay(100);}throw Error('连接尚未准备好，请查看卡片进度');}
   // A running connection already holds a session; otherwise only a saved password can open one.
@@ -120,11 +145,10 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
   });
   async function uninstallApplication(appPid){
     installation.check();
-    const cleanupTargets=[...store.targets,...store.linkTargets().filter(t=>t.authMode==='cloudcli').map(t=>({...t,id:t.name}))];
+    const cleanupTargets=[...store.linkTargets().filter(t=>t.authMode==='cloudcli').map(t=>({...t,id:t.name}))];
     const cloudFailed=(await Promise.all(cleanupTargets.map(target=>Promise.race([removeCloudConfig(target),delay(45000,undefined,{ref:false}).then(()=>{throw Error('Cloud removal timed out');})]).then(()=>0,()=>1)))).reduce((sum,failed)=>sum+failed,0);
     await store.serial(()=>store.setEnabled(null,false));
-    await Promise.allSettled(store.targets.map(t=>{const ref=t.credentialId||(!t.authMode?t.id:null);return ref?secrets('delete',ref):null;}));
-    await Promise.allSettled([...store.ssh.logins,...store.cloudcli.logins].flatMap(l=>[l.credentialId,l.webCredentialId,l.cloudcliCredentialId].filter(Boolean).map(ref=>secrets('delete',ref))));
+    await Promise.allSettled([...store.ssh.logins,...store.cloudcli.logins].flatMap(l=>[l.credentialId,l.tokenRef,l.webCredentialId,l.cloudcliCredentialId].filter(Boolean).map(ref=>secrets('delete',ref))));
     installation.launch([process.pid,process.ppid,appPid]);
     return {uninstalled:true,cloudFailed};
   }
@@ -141,18 +165,24 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
       const state={ready:'connected',failed:'config-error',connecting:'connecting',recovering:'recovering'}[channel]||'idle-ssh';
       return {...row,state,enabled:!!channel,connectable:!!t.ssh};
     }),language:store.preferences.language,updating}),
-    '/api/targets/save':input=>store.serial(async()=>({id:await store.save(input,protocol)})),
+    '/api/targets/save':input=>store.serial(async()=>{checkIdle(input.id);return {id:await store.save(input)};}),
+    '/api/targets/install':input=>store.serial(()=>beginInstall(input.id)),
+    '/api/targets/reveal':async input=>{
+      const ref=input.tunnel===true?store.sshFor(input.id)?.cloudcliCredentialId:store.cloudcliFor(input.id)?.credentialId;
+      if(!ref)throw Error('没有已保存的密码。');
+      return {password:await secrets('get',ref)};
+    },
     '/api/targets/start':input=>store.serial(()=>{if(typeof input.id!=='string')throw Error('请选择连接');verifyMode(input);store.setEnabled(input.id,true);connections.tick();return {started:true};}),
     // The page window closes after the stop is saved; that never holds up the reply.
     '/api/targets/stop':async input=>{const result=await store.serial(()=>{if(typeof input.id!=='string')throw Error('请选择连接');verifyMode(input);store.setEnabled(input.id,false);connections.tick();return {stopped:true};});closeBrowserPages(browserPreferences(input.id),directory,connectionName(input.id)).catch(()=>{});return result;},
-    '/api/targets/delete':input=>store.serial(async()=>{await store.remove(input.id);connections.tick();return {deleted:true};}),
+    '/api/targets/delete':input=>store.serial(async()=>{checkIdle(input.id);await store.remove(input.id);connections.tick();return {deleted:true};}),
     '/api/targets/order':input=>store.serial(()=>{store.reorder(input.ids);return {saved:true};}),
     // opened:false leaves the page to the system default browser, which the native host opens.
     '/api/targets/open':async input=>{verifyMode(input);const url=await entry(input.id);verifyMode(input);let opened=false;try{opened=await openBrowserPage(browserPreferences(input.id),directory,connectionName(input.id),url);}catch{}return {url,opened};},
     '/api/targets/ssh-stop':async input=>{verifyMode(input);if(!store.sshFor(input.id))throw Error('连接不存在');const close=store.preferences.closeTerminal===true;if(close)await closeTerminals(directory,input.id).catch(()=>0);await stopChannel(directory,input.id);return {stopped:true,closedTerminals:close};},
     '/api/targets/route':input=>store.serial(()=>{store.setRoute(input.id,input.route);return {saved:true};}),
     '/api/targets/login':input=>store.serial(()=>{verifyMode(input);store.setLogin(input.id,input.mode??input.active);return {saved:true};}),
-    '/api/targets/terminal':async input=>{verifyMode(input);const login=store.sshFor(input.id);if(!login)throw Error(store.targets.some(t=>t.id===input.id)?'还没有填写 SSH 信息，请编辑设备后再连接。':'连接不存在');return {terminal:await launchTerminal(login,directory,store.preferences.terminal,{closeTerminal:store.preferences.closeTerminal===true})};},
+    '/api/targets/terminal':async input=>{verifyMode(input);const login=store.sshFor(input.id);if(!login)throw Error(store.cloudcliFor(input.id)?'还没有填写 SSH 信息，请编辑设备后再连接。':'连接不存在');return {terminal:await launchTerminal(login,directory,store.preferences.terminal,{closeTerminal:store.preferences.closeTerminal===true})};},
     '/api/targets/cloudcli-setup':input=>{if(typeof input.id!=='string')throw Error('请选择连接');return beginSetup(input.id);},
     '/api/targets/cloudcli-setup/status':async input=>setupView(input.id),
     // The sudo password goes straight into this run and is not kept once it has been handed on.

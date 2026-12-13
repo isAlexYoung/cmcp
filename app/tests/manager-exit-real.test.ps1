@@ -1,4 +1,4 @@
-# Real backend, real process search, real delete and exit workers. Stop-LinkService ends
+# Real backend, real process search, real profile removal and exit worker. Stop-LinkService ends
 # every CMCP backend of this Windows account, so this only ever runs on a disposable CI VM.
 param([string]$EvidenceDirectory='')
 $ErrorActionPreference='Stop'
@@ -21,19 +21,24 @@ function Run-Case([string]$Name,[bool]$Delete){
     $state=Join-Path ([IO.Path]::GetTempPath()) ('cmcp-exit-real-'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($state);$env:CMCP_STATE_DIR=$state
     try{
-        [IO.File]::WriteAllText((Join-Path $state 'cloudpc-targets.json'),'[{"name":"A","url":"https://a.invalid"}]',[Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText((Join-Path $state 'cloudcli-logins.json'),'{"schema":1,"logins":[{"name":"A","url":"https://a.invalid","autoLogin":false,"secret":""}]}',[Text.UTF8Encoding]::new($false))
         Check ((Worker (Script 'manager-restart.ps1')) -eq 0) ($Name+': real backend starts')
         $status=Get-Content -LiteralPath (Join-Path $state 'link-status.json') -Raw -Encoding UTF8|ConvertFrom-Json
         Check ($null -ne (Get-Process -Id ([int]$status.pid) -ErrorAction SilentlyContinue)) ($Name+': real backend process is alive')
-        $enable='. '''+(Join-Path $app 'common.ps1').Replace("'","''")+''';$null=Set-TargetConnection ''A'' $true'
+        $enable='. '''+(Join-Path $app 'common.ps1').Replace("'","''")+''';$null=Set-TargetConnection ''cloudcli:A'' $true'
         Check ((Worker $enable) -eq 0) ($Name+': target is switched on')
         Start-Sleep -Seconds 3
         if($Delete){
-            $removed=Worker (Script 'remove-cloudpc.ps1' '-TargetName ''A'' -ManagerMode') 60
-            Check ($removed -eq 0) ($Name+': card is deleted while its connection is active')
-            # Windows PowerShell does not enumerate an empty JSON array, so compare the text.
-            $saved=[IO.File]::ReadAllText((Join-Path $state 'cloudpc-targets.json'))
-            Check ($saved -match '^\s*\[\s*\]\s*$') ($Name+': deleted card leaves no saved target')
+            # The manager removes ClaudeWeb devices by saving the reduced login list.
+            $file=Join-Path $state 'cloudcli-logins.json'
+            [IO.File]::WriteAllText($file,'{"schema":1,"logins":[]}',[Text.UTF8Encoding]::new($false))
+            Check (@((Get-Content -LiteralPath $file -Raw|ConvertFrom-Json).logins).Count -eq 0) ($Name+': deleted card leaves no saved target')
+            $deadline=[DateTime]::UtcNow.AddSeconds(20)
+            do {
+                Start-Sleep -Milliseconds 300
+                $link=Get-Content -LiteralPath (Join-Path $state 'link-status.json') -Raw | ConvertFrom-Json
+            } while ($link.targets.'cloudcli:A' -and [DateTime]::UtcNow -lt $deadline)
+            Check (!$link.targets.'cloudcli:A') ($Name+': backend drops the deleted connection')
         }
         $code=Worker (Script 'manager-exit.ps1')
         $log=Join-Path $state 'error.log'

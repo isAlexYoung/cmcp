@@ -25,7 +25,7 @@ shared.push('ssh-terminal.mjs','ssh-mcp.mjs','ssh-local-tools.mjs','ssh-bootstra
 shared.push('ssh-host-key.mjs');
 shared.push('posix-connector.mjs');
 shared.push('blender-tools.mjs');
-shared.push('cloudcli-setup.mjs','cloudcli-setup.py');
+shared.push('cloudcli-setup.mjs','claudeweb-install.mjs','cloudcli-setup.py');
 shared.push('claudeweb-mcp.mjs','connection-policy.mjs','managed-connector.py');
 shared.push('local-agent-settings.mjs','local-agent-config.mjs','claudeweb-chat-client.mjs','local-agent-mcp.mjs');
 shared.push('tool-registry.mjs','mcp-tools.mjs','mcp-proxy.mjs','mcp-tools-cli.mjs','mcp-market.mjs','tool-host.mjs','mcp-oauth.mjs');

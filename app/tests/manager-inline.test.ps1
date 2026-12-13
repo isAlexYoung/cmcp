@@ -5,6 +5,10 @@ param([string]$EvidenceDirectory = '')
 $ErrorActionPreference = 'Stop'
 $app = Split-Path $PSScriptRoot -Parent
 . (Join-Path $app 'common.ps1')
+# These fixtures exercise the previous format's storage and revision guarantees.
+# Production discovery (including exclusion of these records) is tested by cloudcli.test.ps1.
+function Get-ConnectionTargets { Get-CloudTargets }
+
 . (Join-Path $app 'manager-targets.ps1')
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('cmcp-inline-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($temp)
@@ -86,6 +90,7 @@ $script:StatusFile=Join-Path $StateDir 'link-status.json'
 $script:StopFlag=Join-Path $StateDir 'stopped.flag'
 $script:ErrorLog=Join-Path $StateDir 'error.log'
 function Initialize-StateDir {}
+function Get-ConnectionTargets { Get-CloudTargets }
 function Unblock-Kit {}
 function Get-NodeExe { return 'fixture-node.exe' }
 function Invoke-Quiet { return @{Output='v22.23.3';Code=0} }

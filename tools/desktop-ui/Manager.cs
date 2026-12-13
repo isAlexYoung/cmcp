@@ -13,8 +13,8 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("CMCP")]
 [assembly: System.Reflection.AssemblyProduct("CMCP")]
-[assembly: System.Reflection.AssemblyVersion("4.25.7.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.25.7.0")]
+[assembly: System.Reflection.AssemblyVersion("4.26.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.26.0.0")]
 
 namespace CMCP {
     internal sealed class Target {
@@ -78,8 +78,8 @@ namespace CMCP {
                 case "connected": return "后台已报告连接成功。可在云端 Claude 使用本机工具；新增配置后需完全退出并重新打开 Claude。";
                 case "waiting-pairing": return "请打开 ClaudeWeb 完成设备登录";
                 case "waiting-authorization": return "请在 ClaudeWeb 的账户设置中开启「授权 MCP」";
-                case "waiting-login": return "点击“打开云电脑”，在网页桌面入口输入桌面密码。MCP 将共用这次登录。";
-                case "password": return "保存的密码不正确或无法读取，已停止自动尝试。请停止此连接后编辑密码，或在网页桌面手动登录。";
+                case "waiting-login": return "点击“打开 ClaudeWeb”，输入登录密码。MCP 将共用这次登录。";
+                case "password": return "保存的密码不正确或无法读取，已停止自动尝试。请停止此连接后编辑密码，或在ClaudeWeb 手动登录。";
                 case "locked": return "登录暂时锁定，已停止自动尝试。请等待云电脑解除限制后再手动登录。";
                 case "expired": return "访问已过期，已停止自动尝试。请先更新云电脑的访问权限或密码。";
                 case "configuring": return "正在通过现有流程检查云端 Claude 配置，请等待。";
@@ -100,7 +100,7 @@ namespace CMCP {
             const string channels=@"^(?:(?:网址|SSH) MCP：(已连接|正在恢复|连接中|连接异常|不可用))(?: · SSH MCP：(已连接|正在恢复|连接中|连接异常|不可用))?(?: · (?:网页 SSH 隧道不可用|ClaudeWeb 网页不可用))?$";
             if((state=="connected"||state=="connecting"||state=="recovering"||state=="config-error"||state=="error")&&message!=null&&System.Text.RegularExpressions.Regex.IsMatch(message,channels))return message;
             if(state=="error"&&new[]{"SSH 认证失败，请检查密码或密钥。","SSH 主机指纹校验失败，请核对服务器指纹。","SSH 主机指纹自动恢复失败，请检查服务器及本机 known_hosts 文件权限。","无法启动 SSH 客户端，请检查系统的 OpenSSH 安装。"}.Contains(message))return message;
-            if(state=="offline"&&message=="ClaudeWeb 尚未提供 CMCP 登录接口，请升级 VPS 上的 WebDesktop 或 ClaudeWeb。")return message;
+            if(state=="offline"&&message=="ClaudeWeb 尚未提供 CMCP 登录接口，请升级 VPS 上的 WebDesktop 或 ClaudeWeb。")return "请升级 VPS 上的 ClaudeWeb。";
             // A self-hosted CloudCLI or standalone ClaudeWeb (app/managed-target.mjs): fixed texts only.
             if(state=="connected"&&(message==SelfHostedReady||message==ClaudeWebReady||message==ClaudeWebPassword||message==ClaudeWebLocked)||state=="offline"&&(message==SelfHostedDown||message==ClaudeWebDown))return message;
             if (state != "connecting" && state != "recovering") return null;
@@ -149,7 +149,7 @@ namespace CMCP {
             if (list == null && Obj(targets) != null) list = new object[] { targets };
             var all=(list??new object[0]).ToList();var cloud=CloudCliStore.Load(directory);if(cloud.ReadError)result.ReadError=true;
             foreach(var login in cloud.logins)all.Add(new Dictionary<string,object>{{"name",login.ConnectionName},{"url",login.url},{"password",login.secret},{"authMode","cloudcli"},{"autoLogin",login.autoLogin}});
-            foreach(var l in SshStore.Load(directory).logins)foreach(var app in new[]{"web","cloudcli"})if(app=="web"?l.webTunnel:l.cloudcliTunnel)all.Add(new Dictionary<string,object>{{"name","tunnel:"+app+":"+l.name},{"url","http://127.0.0.1:"+(app=="web"?l.webPort:l.cloudcliPort)},{"password",app=="web"?l.webSecret:l.cloudcliSecret},{"authMode",app=="web"?"shared-browser":"cloudcli"},{"autoLogin",app=="web"?l.webAutoLogin:l.cloudcliAutoLogin}});
+            foreach(var l in SshStore.Load(directory).logins)if(l.cloudcliTunnel)all.Add(new Dictionary<string,object>{{"name","tunnel:cloudcli:"+l.name},{"url","http://127.0.0.1:"+l.cloudcliPort},{"password",l.cloudcliSecret},{"authMode","cloudcli"},{"autoLogin",l.cloudcliAutoLogin}});
             foreach (var item in all.Take(400)) {
                 var d = Obj(item); if (d == null) continue;
                 string name = Text(Get(d, "name")), url = Text(Get(d, "url")); Uri parsed;
@@ -164,8 +164,8 @@ namespace CMCP {
                 }
                 string message = Text(Get(entry, "message"));
                 bool auto=(Text(Get(d,"authMode"))=="shared-browser"||Text(Get(d,"authMode"))=="cloudcli")&&Object.Equals(Get(d,"autoLogin"),true);
-                result.Targets.Add(new Target { Name = name, Url = parsed.GetLeftPart(UriPartial.Authority), AutoLogin=auto,HasSavedPassword=Text(Get(d,"password")).Length>0,DesktopClient=ClientFlag(entry,"desktop"),CliClient=ClientFlag(entry,"cli"),Mode = Text(Get(d, "authMode")) == "shared-browser" ? (auto?"网页桌面自动登录":"网页桌面登录") : "自动识别 / 旧版", State = state,
-                    Detail = PreparationDetail(state,message) ?? ((auto&&state=="waiting-login"?"等待网页桌面使用保存的密码登录；自动尝试失败后可手动输入密码。":Detail(state)) + (state == "connected" && message.Contains("兼容") ? "\r\n当前使用网页终端兼容通道。" : "")) });
+                result.Targets.Add(new Target { Name = name, Url = parsed.GetLeftPart(UriPartial.Authority), AutoLogin=auto,HasSavedPassword=Text(Get(d,"password")).Length>0,DesktopClient=ClientFlag(entry,"desktop"),CliClient=ClientFlag(entry,"cli"),Mode = "ClaudeWeb 登录", State = state,
+                    Detail = PreparationDetail(state,message) ?? ((auto&&state=="waiting-login"?"等待 ClaudeWeb 使用保存的密码登录；自动尝试失败后可手动输入密码。":Detail(state)) + (state == "connected" && message.Contains("兼容") ? "\r\n当前使用网页终端兼容通道。" : "")) });
             }
             foreach(var t in result.Targets.Where(t=>t.Name.StartsWith("cloudcli:",StringComparison.Ordinal)))t.Mode="ClaudeWeb 登录";
             return result;
@@ -367,7 +367,11 @@ namespace CMCP {
                     }
                 }
                 File.WriteAllText(file,"[{\"name\":\"A\",\"url\":\"https://a.invalid\"},{\"name\":\"B\",\"url\":\"https://b.invalid\"}]");
+                var fixtureLogins=new CloudCliStore();
+                foreach(var label in new[]{"A","B"})fixtureLogins.Put(new CloudCliLogin{name=label,url="https://"+label+".invalid"});
+                fixtureLogins.Save(temp);
                 using (var form = new Manager(false,temp)) { form.Show(); Application.DoEvents(); check(form.TestIndependentButtons(), "waiting A leaves stop A and all B controls available"); }
+                File.Delete(CloudCliStore.PathFor(temp));
                 using (var form = new Manager(true)) { form.Show(); Application.DoEvents(); check(form.Visible && form.Controls.Count > 0, "real WinForms preview starts with no connector"); }
                 DashboardTests.Run(temp, check);
                 BackendRestart.Test(temp,check);

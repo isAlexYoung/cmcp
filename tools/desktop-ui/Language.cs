@@ -9,6 +9,7 @@ namespace CMCP {
         internal static event Action Changed;
         internal static void Set(string value){Language=value=="en"?"en":"zh-CN";if(Changed!=null)Changed();}
         static readonly Dictionary<string,string> words=new Dictionary<string,string>{
+            {"点击搭建 ClaudeWeb","Install ClaudeWeb"},{"查看搭建进度","View progress"},
             {"网络代理","Network proxy"},{"代理模式","Proxy mode"},{"自动（系统 / 环境变量）","Automatic (system / environment)"},{"手动 HTTP 代理","Manual HTTP proxy"},{"直接连接","Direct connection"},
             {"代理地址","Proxy host"},{"代理端口","Proxy port"},{"应用代理","Apply proxy"},{"保存代理","Save proxy"},
             {"手动模式连接失败时会报错，不会回退直连。","Manual proxy failures are reported; connections never fall back to direct."},

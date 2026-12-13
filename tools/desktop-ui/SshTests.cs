@@ -13,23 +13,25 @@ namespace CMCP {
             RouteTransfers(root,check);
             string directory=Path.Combine(root,"ssh-web-settings");Directory.CreateDirectory(directory);
             using(var page=new TargetEditorPage(new Target{Name="",Url=""},new CardPreference(),Palette.Create(true))){
-                page.HostInput.Box.Text="example.test";page.UserInput.Box.Text="user";page.WebTunnel.Checked=true;page.CloudTunnel.Checked=true;page.WebTunnelRemember.Checked=true;page.CloudTunnelRemember.Checked=true;page.WebTunnelPassword.Box.Text="WEB-SECRET";page.CloudTunnelPassword.Box.Text="CLOUD-SECRET";
+                page.HostInput.Box.Text="example.test";page.UserInput.Box.Text="user";page.CloudTunnel.Checked=true;page.CloudTunnelRemember.Checked=true;page.CloudTunnelPassword.Box.Text="CLOUD-SECRET";
+                page.BindDomain.Checked=true;page.Domain.Box.Text="example.test";page.ZoneId.Box.Text=new string('a',32);
+                page.AccountId.Box.Text=new string('b',32);page.Token.Box.Text="test-cloudflare-secret-token";
                 check(page.ValidateFields(),"SSH web editor accepts one common SSH identity and independent service credentials");
                 var login=page.BuildSsh("device");var store=new SshStore();store.Put(login);store.Save(directory);string text=File.ReadAllText(SshStore.PathFor(directory));
-                check(!text.Contains("WEB-SECRET")&&!text.Contains("CLOUD-SECRET"),"SSH web access passwords are encrypted separately from SSH authentication");
-                var snapshot=LocalState.Load(directory);check(snapshot.Targets.Count==2&&snapshot.Targets.Any(t=>t.Name=="tunnel:web:device")&&snapshot.Targets.Any(t=>t.Name=="tunnel:cloudcli:device"),"both SSH webpages have independent selectable runtime identities");
-                page.CloudPortInput.Box.Text="3000";check(!page.ValidateFields(),"SSH web editor rejects overlapping service ports");
+                check(login.bindDomain&&SshSecret.Unprotect(login.tokenCipher)==page.Token.Box.Text&&!text.Contains(page.Token.Box.Text)&&!text.Contains("CLOUD-SECRET"),"SSH web access passwords are encrypted separately from SSH authentication");
+                var snapshot=LocalState.Load(directory);check(snapshot.Targets.Count==1&&snapshot.Targets.Any(t=>t.Name=="tunnel:cloudcli:device"),"only ClaudeWeb tunnel is selectable");
+                page.CloudPortInput.Box.Text="0";check(!page.ValidateFields(),"SSH editor rejects invalid service port");
             }
             using(var form=new Manager(true)){
                 form.Show();Application.DoEvents();var card=form.Cards.Values.First();card.TestHover(true);
                 card.AppChoice.TestClick();Application.DoEvents();bool appMenuFits=card.AppChoice.Menu.Items.Cast<ToolStripItem>().All(i=>Math.Abs(i.Bounds.Right-(card.AppChoice.Menu.ClientSize.Width-1))<=1)&&!card.AppChoice.Menu.Items.Cast<ToolStripItem>().Any(i=>i.Text=="Terminal");card.AppChoice.Menu.Close();
                 card.RouteChoice.TestClick();Application.DoEvents();bool routeMenuFits=card.RouteChoice.Menu.Items.Cast<ToolStripItem>().All(i=>Math.Abs(i.Bounds.Right-(card.RouteChoice.Menu.ClientSize.Width-1))<=1);card.RouteChoice.Menu.Close();
-                check(card.AppChoice.Visible&&card.RouteChoice.Visible&&card.AppChoice.AccessibleRole==AccessibleRole.ComboBox&&appMenuFits&&routeMenuFits&&!card.AppChoice.Choose("ssh")&&card.AppChoice.Width>=card.AppChoice.PreferredFieldWidth,"card menus fill their width, show the complete app label and omit Terminal for direct URLs");
+                check(card.AppChoice.Value=="cloudcli"&&card.Details.Open.Text=="打开 ClaudeWeb"&&card.AppChoice.Visible&&card.RouteChoice.Visible&&card.AppChoice.AccessibleRole==AccessibleRole.ComboBox&&appMenuFits&&routeMenuFits&&!card.AppChoice.Choose("ssh")&&card.AppChoice.Width>=card.AppChoice.PreferredFieldWidth,"card menus fill their width, show the complete app label and omit Terminal for direct URLs");
                 card.AppChoice.Choose("cloudcli");Application.DoEvents();check(card.CloudActive,"the application dropdown selects ClaudeWeb without connecting");
                 card.RouteChoice.Choose("ssh");Application.DoEvents();check(card.TunnelActive&&card.ConnectionName=="tunnel:cloudcli:"+card.Target.Name,"ClaudeWeb can select its own SSH route without a network request");
                 card.AppChoice.Choose("ssh");Application.DoEvents();bool terminalSsh=card.SshActive&&card.RouteChoice.Enabled&&card.RouteChoice.Value=="ssh"&&card.RouteChoice.DisplayOverride=="SSH";card.RouteChoice.Choose("url");Application.DoEvents();check(terminalSsh&&!card.SshActive&&!card.TunnelActive&&card.RouteChoice.Value=="url"&&!card.AppChoice.Choose("ssh"),"Terminal uses SSH but can return to a valid web application through the route menu");
                 card.AppChoice.Choose("cloudcli");Application.DoEvents();check(!card.TunnelActive&&card.RouteChoice.Value=="url","switching web applications preserves the currently selected direct URL route");
-                form.OpenEditor(card.Target.Name);form.Editor.ShowWeb();Application.DoEvents();check(form.Editor.CurrentCategory=="网址登录"&&form.Editor.UrlInput.Visible&&form.Editor.CloudUrlInput.Visible,"the URL category holds both WebDesktop and ClaudeWeb");
+                form.OpenEditor(card.Target.Name);form.Editor.ShowWeb();Application.DoEvents();check(form.Editor.CurrentCategory=="网址登录"&&form.Editor.CloudUrlInput.Visible,"the URL category only holds ClaudeWeb");
                 form.Close();
             }
         }
@@ -41,23 +43,22 @@ namespace CMCP {
             using(var form=new Manager(false,state,kit)){
                 form.Show();Application.DoEvents();var card=form.Cards["device"];
                 card.RouteChoice.Choose("ssh");form.RefreshState();
-                bool first=UiPreferences.Load(state).Get("device").webRoute=="ssh";
-                card.AppChoice.Choose("cloudcli");form.RefreshState();var saved=UiPreferences.Load(state).Get("device");
-                check(first&&card.CloudActive&&card.TunnelActive&&card.RouteChoice.Value=="ssh"&&saved.loginMode=="cloudcli"&&saved.cloudcliRoute=="ssh"&&form.Preferences.cards[0].name=="other","selecting SSH before switching WebDesktop to ClaudeWeb preserves the tunnel, card order and saved preferences");
-                card.AppChoice.Choose("web");bool reverse=card.TunnelActive;card.RouteChoice.Choose("url");card.AppChoice.Choose("cloudcli");bool direct=!card.TunnelActive;card.AppChoice.Choose("web");
-                saved=UiPreferences.Load(state).Get("device");
-                check(reverse&&direct&&!card.TunnelActive&&saved.webRoute=="url"&&saved.cloudcliRoute=="url"&&!File.Exists(Path.Combine(state,"target-controls.json")),"both web applications retain the chosen SSH or URL transport in either direction without starting connections");
-                string before=File.ReadAllText(UiPreferences.PathFor(state));form.Preferences.ReadError=true;card.AppChoice.Choose("cloudcli");form.Preferences.ReadError=false;
-                check(!card.CloudActive&&!card.TunnelActive&&card.AppChoice.Value=="web"&&File.ReadAllText(UiPreferences.PathFor(state))==before,"a failed application save restores the selected application and transport without replacing saved preferences");
+                var saved=UiPreferences.Load(state).Get("device");
+                check(card.CloudActive&&card.TunnelActive&&saved.cloudcliRoute=="ssh"&&!form.Cards.ContainsKey("other"),"legacy-only entries are not presented or connected");
+                check(!card.AppChoice.Choose("web")&&card.TunnelActive,"legacy application is absent");
+                card.RouteChoice.Choose("url");
+                check(!card.TunnelActive&&!File.Exists(Path.Combine(state,"target-controls.json")),"route selection alone does not start a connection");
+                string before=File.ReadAllText(UiPreferences.PathFor(state));form.Preferences.ReadError=true;card.RouteChoice.Choose("ssh");form.Preferences.ReadError=false;
+                check(card.CloudActive&&!card.TunnelActive&&File.ReadAllText(UiPreferences.PathFor(state))==before,"a failed route save restores preferences");
             }
             using(var form=new Manager(false,state,kit)){
-                form.Show();Application.DoEvents();var card=form.Cards["device"];if(card.CloudActive||card.TunnelActive)throw new InvalidDataException("Route transfer preferences did not survive restart");
+                form.Show();Application.DoEvents();var card=form.Cards["device"];if(!card.CloudActive||card.TunnelActive)throw new InvalidDataException("Route transfer preferences did not survive restart");
             }
         }
     }
     internal static class SshTests {
         static void Pump(){for(int i=0;i<4;i++){Application.DoEvents();System.Threading.Thread.Sleep(5);}}
-        static void SwitchDesktopOrSsh(TargetCard card){card.LoginSwitch.PerformClick();Pump();if(card.CloudActive){card.LoginSwitch.PerformClick();Pump();}}
+        static void SwitchDesktopOrSsh(TargetCard card){bool wasTerminal=card.SshActive;card.LoginSwitch.PerformClick();Pump();if(!wasTerminal&&!card.SshActive){card.LoginSwitch.PerformClick();Pump();}}
         static SshLogin Sample(string secret="",string method="password",string key=""){return new SshLogin{name="dev'ice",host="203.0.113.24",port=2222,username="root",method=method,keyPath=key,secret=secret};}
         static bool ContainsText(Control c,string text){return c.Text.Contains(L.Text(text))||c.Controls.Cast<Control>().Any(child=>ContainsText(child,text));}
         static string Decoded(string arguments){string marker="-EncodedCommand ";int at=arguments.IndexOf(marker,StringComparison.Ordinal);string rest=arguments.Substring(at+marker.Length).Split(' ','"')[0];return Encoding.Unicode.GetString(Convert.FromBase64String(rest));}
@@ -196,7 +197,7 @@ namespace CMCP {
                 check(!page.ValidateFields(),"a device needs at least one way to sign in");
                 check(page.CurrentCategory!="常规","the page moves to where the missing details belong");
                 page.HostInput.Box.Text="203.0.113.24";page.UserInput.Box.Text="root";
-                check(page.ValidateFields()&&page.HasSsh&&!page.HasWeb,"a device can have SSH only, with no web address");
+                check(page.ValidateFields()&&page.HasSsh&&!page.HasCloud,"a device can have SSH only, with no web address");
                 page.PortInput.Box.Text="70000";check(!page.ValidateFields()&&page.CurrentCategory=="SSH 登录","a bad port stays on the SSH page");page.PortInput.Box.Text="2222";
                 page.SshSecretInput.Box.Text="TESTONLY";var built=page.BuildSsh("a");
                 check(built.port==2222&&built.active&&built.secret.Length>0&&!built.secret.Contains("TESTONLY")&&SshSecret.Unprotect(built.secret)=="TESTONLY","a typed password is saved encrypted");
@@ -209,7 +210,20 @@ namespace CMCP {
                 page.MethodField.Choose("password");check(!page.KeyInput.Enabled,"the private key row is greyed out for password sign-in");
             }
             var saved=Sample(SshSecret.Protect("TESTONLY"));saved.name="s";saved.active=true;
-            using(var page=new TargetEditorPage(new Target{Name="s",Url="https://auto.invalid"},new CardPreference(),Palette.Create(false),saved)){
+            using(var page=new TargetEditorPage(new Target{Name="s",Url=""},new CardPreference(),Palette.Create(false),saved)){
+                page.BindDomain.Checked=true;
+                check(!page.ValidateFields(),"binding requires Cloudflare credentials");
+                page.Domain.Box.Text="Example.test";page.ZoneId.Box.Text=new String('a',32);page.AccountId.Box.Text=new String('b',32);
+                page.Token.Box.Text="TEST-API-TOKEN-1234567890";
+                var config=page.BuildSsh("s");
+                check(page.ValidateFields()&&config.bindDomain&&config.domain=="example.test"&&config.tokenCipher!=page.Token.Box.Text&&SshSecret.Unprotect(config.tokenCipher)==page.Token.Box.Text,"binding saves the normalized zone and encrypted token");
+                using(var edited=new TargetEditorPage(new Target{Name="s",Url=""},new CardPreference(),Palette.Create(false),config)){
+                    check(edited.Token.Box.TextLength==0&&edited.ValidateFields()&&edited.BuildSsh("s").tokenCipher==config.tokenCipher,"editing does not expose or replace the saved token");
+                    edited.HostInput.Box.Text="other.example.test";
+                    check(!edited.ValidateFields()&&edited.BuildSsh("s").tokenCipher.Length==0,"a new server cannot inherit the token");
+                }
+            }
+            using(var page=new TargetEditorPage(new Target{Name="s",Url=""},new CardPreference(),Palette.Create(false),saved,new CloudCliLogin{name="s",url="https://auto.invalid"})){
                 check(page.SshSecretInput.Box.Text.Length==0&&page.PreferSsh,"editing shows no saved password and keeps the chosen sign-in");
                 check(page.BuildSsh("s").secret==saved.secret,"leaving the password blank keeps it");
                 page.HostInput.Box.Text="198.51.100.7";check(page.BuildSsh("s").secret.Length==0,"a saved password is never carried over to another server");
@@ -232,12 +246,12 @@ namespace CMCP {
                 ProcessStartInfo started=null;form.StartTerminal=info=>started=info;form.Options.terminal="cmd";
                 form.Cards.Values.First().Connect.PerformClick();Pump();
                 check(started!=null&&started.Arguments.StartsWith("/d /k")&&Decoded(started.Arguments).Contains("'192.0.2.9'")&&!started.Arguments.Contains("TESTONLY"),"the card's button opens the chosen terminal with this device's address");
-                SwitchDesktopOrSsh(form.Cards.Values.First());check(!form.Cards.Values.First().SshActive,"an SSH-only device can persist web as its selected mode");
-                started=null;form.Cards.Values.First().Connect.PerformClick();Pump();check(started==null&&ContainsText(form,"还没有填写网页桌面地址，请编辑设备后再连接。"),"missing web details never open the SSH terminal");
+                SwitchDesktopOrSsh(form.Cards.Values.First());form.Cards.Values.First().RouteChoice.Choose("url");check(!form.Cards.Values.First().SshActive,"an SSH-only device can persist web as its selected mode");
+                started=null;form.Cards.Values.First().Connect.PerformClick();Pump();check(started==null&&ContainsText(form,"还没有填写 ClaudeWeb 地址，请编辑设备后再连接。"),"missing web details never open the SSH terminal");
             }
             using(var again=new Manager(false,state,kit)){
                 again.Show();Pump();var card=again.Cards.Values.FirstOrDefault();
-                check(card!=null&&!card.SshActive&&card.Preference.loginMode=="web"&&card.Preference.hideAddress&&card.Ssh.Address=="root@192.0.2.9:22"&&card.Ssh.secret.Length>0,"the selected mode and untouched SSH password survive a restart");
+                check(card!=null&&!card.SshActive&&card.Preference.loginMode=="cloudcli"&&card.Preference.hideAddress&&card.Ssh.Address=="root@192.0.2.9:22"&&card.Ssh.secret.Length>0,"the selected mode and untouched SSH password survive a restart");
             }
         }
         static void CardDisplay(Action<bool,string> check){
@@ -248,10 +262,10 @@ namespace CMCP {
                 check(form.Cards["preview-a"].Top<card.Top,"switching sign-in preserves the existing card order");
                 form.OpenEditor(card.Target.Name);Pump();form.Editor.HideAddress.Checked=true;form.Editor.NoteInput.Box.Text="Private device note";form.Editor.NameInput.Box.Text="Work device";form.Editor.Save.PerformClick();Pump();
                 check(form.Editor==null&&card.Preference.hideAddress&&card.Caption=="Work device"&&card.IconNote.AccessibleDescription=="Private device note"&&card.Details.Note=="","hidden address and icon note save without adding a note to the detail panel");
-                SwitchDesktopOrSsh(card);check(card.Preference.hideAddress&&card.Address==card.Target.Url,"changing sign-in retains address hiding while copying still uses the current address");
+                SwitchDesktopOrSsh(card);check(card.Preference.hideAddress&&card.Address==card.Cloud.url,"changing sign-in retains address hiding while copying still uses the current address");
                 form.OpenEditor(card.Target.Name);Pump();var page=form.Editor;
                 check(page.HideAddress.Checked&&page.HideAddress.Right==page.HideAddress.Parent.Width-16,"editing restores the saved display switch and aligns it at the right edge");
-                page.ShowWeb();Pump();check(page.Remember.Right==page.Remember.Parent.Width-16,"remember-password switch uses the same right edge");
+                page.ShowWeb();Pump();check(page.CloudRemember.Right==page.CloudRemember.Parent.Width-16,"remember-password switch uses the same right edge");
                 page.ShowGeneral();page.HideAddress.Checked=false;page.Save.PerformClick();Pump();check(!card.Preference.hideAddress,"turning hiding off restores the address without changing the device");
             }
         }
@@ -277,15 +291,16 @@ namespace CMCP {
             using(var form=new Manager(true)){
                 form.Show();Pump();
                 var a=form.Cards["preview-a"];var b=form.Cards["preview-b"];
-                check(b.Ssh!=null&&!b.SshActive&&b.LoginSwitch.Text=="网页桌面"&&a.Ssh==null,"a card starts on web desktop sign-in");
+                check(b.Ssh!=null&&!b.SshActive&&b.LoginSwitch.Text=="ClaudeWeb"&&a.Ssh==null,"a card starts on ClaudeWeb sign-in");
                 string state=b.Target.State;
                 b.TestHover(true);Pump();check(b.LoginSwitch.Visible&&b.ActionsVisible&&b.LoginSwitch.Right<=b.Connect.Left,"the switch sits beside the connect button");
-                b.SetExpanded(true,false);Pump();check(b.Details.Stop.Visible,"web sign-in offers stop in the details");
+                b.SetExpanded(true,false);Pump();var actions=new[]{b.Details.Open,b.Details.Stop,b.Details.Logs,b.Details.Deploy};
+                check(actions.All(btn=>btn.Visible&&btn.CardAction&&btn.Glyph.Length>0&&btn.Size==actions[0].Size&&btn.Right<=b.Details.Width)&&actions.Select(btn=>btn.Glyph).Distinct().Count()==4,"expanded card has four aligned, labelled actions with different icons");
                 SwitchDesktopOrSsh(b);
                 check(b.SshActive&&b.LoginSwitch.Text=="SSH"&&b.Connect.Text=="打开终端"&&b.Connect.Glyph=="terminal"&&b.Target.State==state,"switching changes the card's button and leaves the web connection alone");
                 check(b.Details.Stop.Visible&&!b.Details.Stop.Enabled&&b.Details.Open.Text=="打开终端"&&b.StatusText.Text=="Terminal · 已停止","a stopped SSH channel shows its state and has nothing to stop");
                 b.Connect.PerformClick();Pump();check(b.Target.State==state,"opening a terminal never starts the web connection");
-                SwitchDesktopOrSsh(b);check(!b.SshActive&&b.Connect.Text!="打开终端"&&b.Details.Stop.Visible,"switching back restores web desktop sign-in");b.SetExpanded(false,false);Pump();
+                SwitchDesktopOrSsh(b);check(!b.SshActive&&b.Connect.Text!="打开终端"&&b.Details.Stop.Visible,"switching back restores ClaudeWeb sign-in");b.SetExpanded(false,false);Pump();
                 var channels=new Dictionary<string,string>();var stops=new List<string>();bool stopWorks=true;
                 form.ReadSshState=(directory,id)=>{string phase;return channels.TryGetValue(id,out phase)?phase:"";};
                 form.StopSshWorker=(directory,id)=>{stops.Add(id);if(stopWorks)channels.Remove(id);return stopWorks;};
@@ -295,7 +310,7 @@ namespace CMCP {
                 channels["preview-b"]="failed";form.RefreshState();Pump();check(b.StatusText.Text=="Terminal · 连接异常"&&b.Details.Stop.Enabled,"a failed SSH channel can still be stopped");
                 channels["preview-b"]="ready";form.RefreshState();Pump();
                 check(b.StatusText.Text=="Terminal · 已连接"&&b.StatusText.ForeColor.ToArgb()==b.Colors.Success.ToArgb()&&b.Details.Stop.Enabled&&b.Details.Stop.Visible,"a ready SSH channel shows as connected and can be stopped");
-                check(b.Target.State==state&&b.Details.Logs.Left>b.Details.Stop.Right,"the stop button sits where web desktop sign-in has it");
+                check(b.Target.State==state&&b.Details.Logs.Left>b.Details.Stop.Right,"the stop button sits where ClaudeWeb sign-in has it");
                 stopWorks=false;b.Details.Stop.PerformClick();for(int i=0;i<100&&b.SshStopping;i++)Pump();
                 check(stops.Count==1&&b.StatusText.Text=="Terminal · 已连接"&&b.Details.Stop.Enabled,"a failed stop leaves the channel shown as connected");
                 stopWorks=true;b.Details.Stop.PerformClick();for(int i=0;i<100&&b.SshStopping;i++)Pump();form.RefreshState();Pump();
@@ -306,7 +321,7 @@ namespace CMCP {
                 b.Details.Stop.PerformClick();for(int i=0;i<100&&b.SshStopping;i++)Pump();form.RefreshState();Pump();
                 check(closes.Count==1&&closes[0]=="preview-b"&&stops.Count==3&&ContainsText(form,"SSH 通道已停止，终端窗口已关闭。"),"with the setting on, stopping SSH also closes this device's terminals");
                 form.Options.closeTerminal=false;
-                SwitchDesktopOrSsh(b);check(b.StatusText.Text.StartsWith("WebDesktop · "),"switching back shows the web state");b.SetExpanded(false,false);Pump();
+                SwitchDesktopOrSsh(b);check(b.StatusText.Text.StartsWith("ClaudeWeb · "),"switching back shows the web state");b.SetExpanded(false,false);Pump();
                 SwitchDesktopOrSsh(a);
                 check(form.Editor==null&&a.SshActive&&a.Ssh==null,"a card without SSH details switches without opening the editor");
                 a.Connect.PerformClick();Pump();check(form.Editor==null&&ContainsText(form,"还没有填写 SSH 信息，请编辑设备后再连接。")&&a.Target.State=="connected","missing SSH details are reported only when connecting and retain the running web link");
@@ -318,7 +333,7 @@ namespace CMCP {
                 check(form.Editor==null&&form.Cards.Count==before+1&&only!=null&&only.SshActive&&only.Caption=="我的 VPS"&&only.Connect.Text=="打开终端","a device with only SSH gets its own card");
                 check(only.Ssh.Address=="root@192.0.2.9:22"&&only.AccessibleName.StartsWith("我的 VPS"),"an SSH-only card shows its address and needs no web address");
                 SwitchDesktopOrSsh(only);check(form.Editor==null&&!only.SshActive,"an SSH-only card switches to web without opening the editor");
-                only.Connect.PerformClick();Pump();check(ContainsText(form,"还没有填写网页桌面地址，请编辑设备后再连接。")&&only.Target.State=="stopped","missing web details are reported on connect without starting the backend");SwitchDesktopOrSsh(only);
+                only.RouteChoice.Choose("url");only.Connect.PerformClick();Pump();check(ContainsText(form,"还没有填写 ClaudeWeb 地址，请编辑设备后再连接。")&&only.Target.State=="stopped","missing web details are reported on connect without starting the backend");SwitchDesktopOrSsh(only);
                 form.FinishTransition();Pump();
                 check(form.TrayItems.Length>0,"the tray still builds with an SSH-only device");
                 form.TrayAction(only.Target.Name,"connect");Pump();check(only.Target.State=="stopped","connecting from the tray only opens a terminal for an SSH-only device");
@@ -326,12 +341,12 @@ namespace CMCP {
                 form.OpenSettings();Pump();form.Settings.ShowConnect();Pump();
                 var fields=form.Settings.Viewport.Controls[0].Controls.OfType<DropdownField>().Where(f=>f.AccessibleName!=L.Text("代理模式")).ToArray();
                 fields.Last().Choose("deepseek");
-                check(fields.Length==4&&fields[0].Value==""&&fields[1].Value==""&&fields[2].Value==Terminals.Resolve("",Terminals.Detect()).Id&&fields[3].AccessibleName==L.Text("本地 Agent")&&fields[3].Value=="deepseek","the connection page shows browser, terminal and local Agent dropdowns");
-                fields[2].Choose("cmd");Pump();check(form.Options.terminal=="cmd"&&fields[2].Value=="cmd","the chosen terminal is kept");
+                check(fields.Length==3&&fields[0].Value==""&&fields[1].Value==Terminals.Resolve("",Terminals.Detect()).Id&&fields[2].AccessibleName==L.Text("本地 Agent")&&fields[2].Value=="deepseek","the connection page shows browser, terminal and local Agent dropdowns");
+                fields[1].Choose("cmd");Pump();check(form.Options.terminal=="cmd"&&fields[1].Value=="cmd","the chosen terminal is kept");
                 var switches=form.Settings.Viewport.Controls[0].Controls.OfType<ToggleSwitch>().ToArray();
-                check(switches.Length==4&&!switches[0].Enabled&&!switches[0].Checked&&!switches[1].Enabled&&switches[2].Enabled&&switches[3].Enabled&&!switches[3].Checked,"closing the page needs a specific browser, closing the terminal does not, and local agent starts off");
+                check(switches.Length==3&&!switches[0].Checked&&!switches[0].Enabled&&switches[1].Enabled&&switches[2].Enabled&&!switches[2].Checked,"closing the page needs a specific browser, closing the terminal does not, and local agent starts off");
                 var browsers=Browsers.Detect();
-                if(browsers.Count>0){fields[0].Choose(browsers[0].Id);Pump();bool web=form.Options.browser==browsers[0].Id&&switches[0].Enabled&&fields[0].Images.ContainsKey(browsers[0].Id);fields[1].Choose(browsers[0].Id);Pump();bool cloud=fields[1].Value==browsers[0].Id&&switches[1].Enabled;switches[1].AccessibilityObject.DoDefaultAction();Pump();cloud&=switches[1].Checked&&form.Options.closeCloudcli&&!form.Options.closeWeb;fields[1].Choose("");Pump();cloud&=fields[1].Value==""&&!switches[1].Enabled&&!switches[1].Checked;fields[1].Choose(browsers[0].Id);Pump();cloud&=switches[1].Enabled&&switches[1].Checked&&form.Options.closeCloudcli;check(web&&cloud,"web and ClaudeWeb browser choices and switches update immediately, independently and retain their settings");}
+                if(browsers.Count>0){fields[0].Choose(browsers[0].Id);Pump();bool cloud=fields[0].Value==browsers[0].Id&&switches[0].Enabled;switches[0].AccessibilityObject.DoDefaultAction();Pump();cloud&=switches[0].Checked&&form.Options.closeCloudcli&&!form.Options.closeWeb;fields[0].Choose("");Pump();cloud&=fields[0].Value==""&&!switches[0].Enabled&&!switches[0].Checked;fields[0].Choose(browsers[0].Id);Pump();cloud&=switches[0].Enabled&&switches[0].Checked&&form.Options.closeCloudcli;check(cloud,"ClaudeWeb browser choices and switches retain their settings");}
                 else check(fields[0].Value=="","without another browser only the system default is offered");
                 form.CloseSettings();Pump();form.FinishTransition();
             }

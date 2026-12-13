@@ -7,7 +7,7 @@ import {createSharedSessionGateway} from './shared-session-gateway.mjs';
 import {Cloud} from './cloud-connector.mjs';
 import {supportsDirectBrowser,createDirectBrowser} from './direct-browser.mjs';
 import {connectionDetail} from './connection-transport.mjs';
-import {discoverCloudcli,createLaunchPage,cloudcliDevice,cloudcliName,SELF_HOSTED,WEBDESKTOP,CLAUDEWEB} from './cloudcli.mjs';
+import {discoverCloudcli,createLaunchPage,cloudcliDevice,cloudcliName,SELF_HOSTED,CLAUDEWEB} from './cloudcli.mjs';
 import {requestBuffered} from './desktop-auth.mjs';
 import {startClaudewebMcp,startPairedClaudewebMcp} from './claudeweb-mcp.mjs';
 import {startSshMcp} from './ssh-mcp.mjs';
@@ -282,10 +282,7 @@ export function managedTargetFactory({proxyFor, machine, version, forward, catal
           return await openPage(SELF_HOSTED);
         }
         if(discovered.kind===CLAUDEWEB)return await openPage(CLAUDEWEB,discovered.webMcp===true,discovered.deviceMcp===true);
-        if(tunnelFailed)throw Error('SSH tunnel is unavailable');
-        {const device=cloudcliDevice(t.name);if(device)try{onCloudcliKind(device,WEBDESKTOP);}catch{}}
-        record.cloudcliAgent=record.agent;record.url=record.tunnel?.web||discovered.desktopOrigin;
-        record.agent=agentFor(record.url,record.tunnel?'':await proxyFor(record.url,signal));
+        throw Error('此版本仅支持独立版 ClaudeWeb。');
       }
       const shared = cloudcli || t.authMode === 'shared-browser' || await requiresSharedSession(t.url, record.agent, signal);
       signal.throwIfAborted();

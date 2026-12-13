@@ -49,6 +49,12 @@ namespace CMCP {
                     case "play":g.DrawPolygon(p,new Point[]{new Point(7,4),new Point(20,12),new Point(7,20)});break;
                     case "check":g.DrawLines(p,new Point[]{new Point(4,12),new Point(9,17),new Point(20,6)});break;
                     case "stop":g.DrawRectangle(p,6,6,12,12);break;
+                    case "logs":
+                        using(var page=Round(new Rectangle(5,3,14,18),2))g.DrawPath(p,page);
+                        g.DrawLine(p,9,8,15,8);g.DrawLine(p,9,12,15,12);g.DrawLine(p,9,16,13,16);break;
+                    case "deploy":
+                        g.DrawLine(p,12,3,12,15);g.DrawLines(p,new Point[]{new Point(7,10),new Point(12,15),new Point(17,10)});
+                        g.DrawLines(p,new Point[]{new Point(4,15),new Point(4,20),new Point(20,20),new Point(20,15)});break;
                     case "monitor":g.DrawRectangle(p,3,4,18,13);g.DrawLine(p,12,17,12,21);g.DrawLine(p,7,21,17,21);break;
                     case "theme":g.DrawEllipse(p,5,5,14,14);using(var b=new SolidBrush(color))g.FillPie(b,5,5,14,14,90,180);break;
                     case "refresh":g.DrawArc(p,4,4,16,16,40,285);g.DrawLines(p,new Point[]{new Point(20,4),new Point(20,10),new Point(14,10)});break;
@@ -77,7 +83,7 @@ namespace CMCP {
         internal Palette Colors=Palette.Create(false);
         internal string Glyph="";
         internal int TextOffsetX;
-        internal bool Primary, Neutral, Destructive, CenterText, Segment, Nav, Dot, DotOk;
+        internal bool CardAction, Primary, Neutral, Destructive, CenterText, Segment, Nav, Dot, DotOk;
         bool hover, pressed;
         // One shared timer: the pointer often leaves one button as it enters the next.
         const double FadeMilliseconds=110;
@@ -139,17 +145,24 @@ namespace CMCP {
         protected override void OnPaint(PaintEventArgs e) {
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
             Color bg=Primary?Colors.Blue:Neutral?Colors.Subtle:BackColor;
-            if(Enabled)bg=Motion.Mix(bg,Primary?ControlPaint.Dark(Colors.Blue,0.08f):Colors.Subtle,hoverLevel);
+            if(CardAction)bg=Motion.Mix(Colors.Subtle,Colors.Border,Enabled?hoverLevel:0);
+            if(Enabled&&!CardAction)bg=Motion.Mix(bg,Primary?ControlPaint.Dark(Colors.Blue,0.08f):Colors.Subtle,hoverLevel);
             if(Segment)bg=Motion.Mix(Motion.Mix(BackColor,Colors.Subtle,hoverLevel),Colors.Blue,selectLevel);
             if(Nav)bg=Motion.Mix(Motion.Mix(BackColor,Colors.Active,hoverLevel*0.6),Colors.Active,selectLevel);
             if(pressed && Enabled)bg=ControlPaint.Dark(bg,0.06f);
             Color fg=!Enabled?Colors.Muted:Primary?Color.White:Destructive?Colors.Danger:Colors.Text;
             if(Segment&&Enabled)fg=Motion.Mix(Colors.Text,Color.White,selectLevel);
             using(var b=new SolidBrush(BackColor))g.FillRectangle(b,ClientRectangle);
-            PaintUi.Box(g,new Rectangle(1,1,Math.Max(1,Width-3),Math.Max(1,Height-3)),8,bg,Destructive&&Text.Length>0?fg:bg);
+            PaintUi.Box(g,new Rectangle(1,1,Math.Max(1,Width-3),Math.Max(1,Height-3)),8,bg,CardAction?Colors.Border:Destructive&&Text.Length>0?fg:bg);
             int glyphSize=Height>=40?22:20, x=Text.Length==0?(Width-glyphSize)/2:12;
+            if(CardAction){
+                glyphSize=20;
+                int label=TextRenderer.MeasureText(L.Text(Text),Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width;
+                x=Math.Max(8,(Width-glyphSize-8-label)/2);
+            }
             if(Glyph.Length>0)PaintUi.Icon(g,Glyph,new Rectangle(x,(Height-glyphSize)/2,glyphSize,glyphSize),fg);
-            if(Text.Length>0){if(CenterText)TextRenderer.DrawText(g,L.Text(Text),Font,ClientRectangle,fg,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);else PaintUi.Text(g,L.Text(Text),Font,new Rectangle((Glyph.Length>0?39:10)+TextOffsetX,0,Width-(Glyph.Length>0?44:20)-TextOffsetX,Height),fg);}
+            if(CardAction)TextRenderer.DrawText(g,L.Text(Text),Font,new Rectangle(x+glyphSize+8,0,Width-x-glyphSize-14,Height),fg,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            else if(Text.Length>0){if(CenterText)TextRenderer.DrawText(g,L.Text(Text),Font,ClientRectangle,fg,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);else PaintUi.Text(g,L.Text(Text),Font,new Rectangle((Glyph.Length>0?39:10)+TextOffsetX,0,Width-(Glyph.Length>0?44:20)-TextOffsetX,Height),fg);}
             if(Dot)using(var b=new SolidBrush(DotOk?Colors.Success:Colors.Danger))g.FillEllipse(b,Width-(Nav?22:13),Nav?(Height-8)/2:5,8,8);
             if(Focused&&ShowFocusCues)using(var path=PaintUi.Round(new Rectangle(2,2,Width-5,Height-5),8))using(var p=new Pen(Colors.SelectionBorder))g.DrawPath(p,path);
         }
@@ -179,28 +192,35 @@ namespace CMCP {
         // A self-hosted CloudCLI: its tools go through the SSH channel, whose phase shows here.
         internal string Channel;
         internal Palette Colors=Palette.Create(false);
-        internal readonly ModernButton Open=new ModernButton{Glyph="monitor",Text="打开云电脑"}, Stop=new ModernButton{Glyph="stop",Text="停止连接",Destructive=true}, Logs=new ModernButton{Text="查看日志"};
+        internal readonly ModernButton Open=new ModernButton{CardAction=true,Glyph="globe",Text="打开 ClaudeWeb"}, Stop=new ModernButton{CardAction=true,Glyph="stop",Text="停止连接",Destructive=true}, Logs=new ModernButton{CardAction=true,Glyph="logs",Text="查看日志"};
+        internal readonly ModernButton Deploy=new ModernButton{CardAction=true,Glyph="deploy",Text="点击搭建 ClaudeWeb",Visible=false};
         internal readonly ModernButton Setup=new ModernButton{Glyph="settings",Text="初始化／修复 ClaudeWeb 连接",Neutral=true,Visible=false};
         // Visible reads false while the card is collapsed, so the panel keeps its own flag.
         bool setupShown;
         internal bool SetupShown{get{return setupShown;}set{setupShown=value;Setup.Visible=value;}}
-        internal ConnectionDetails(){DoubleBuffered=true;Controls.AddRange(new Control[]{Open,Stop,Logs,Setup});}
+        internal ConnectionDetails(){DoubleBuffered=true;Controls.AddRange(new Control[]{Open,Stop,Logs,Setup,Deploy});}
         internal void Apply(Palette colors){Colors=colors;BackColor=colors.Surface;foreach(ModernButton b in Controls){b.Colors=colors;b.BackColor=colors.Surface;b.Invalidate();}Invalidate();}
         int ClientRows{get{return !SshMode&&Target!=null&&(Target.DesktopClient!=null||Target.CliClient!=null)?60:0;}}
         void ClientRow(Graphics g,string label,bool? running,int y){string value=LocalState.ClientState(Target.State,running==true);PaintUi.Text(g,label,Font,new Rectangle(18,y,190,24),Colors.Muted);PaintUi.Text(g,L.Text(value),Font,new Rectangle(130,y,Width-148,24),value=="已连接"?Colors.Success:Colors.Text,true);}
         string Body{get{
             if(Target==null)return "";
-            string text=!SshMode?L.Message(Target.Detail??"")+(Channel!=null?"\r\n"+L.Text("本机工具通道")+"："+L.Text(Channel):""):L.Text("点击“打开终端”，用设置里选定的终端连接这台设备。SSH 不经过 MCP 连接。")+(Target.Url.Length>0&&Target.State!="stopped"?"\r\n"+L.Text("网页桌面连接")+"："+L.Text(LocalState.Caption(Target.State)):"");
+            string text=!SshMode?L.Message(Target.Detail??"")+(Channel!=null?"\r\n"+L.Text("本机工具通道")+"："+L.Text(Channel):""):L.Text("点击“打开终端”，用设置里选定的终端连接这台设备。SSH 不经过 MCP 连接。")+(Target.Url.Length>0&&Target.State!="stopped"?"\r\n"+L.Text("ClaudeWeb 连接")+"："+L.Text(LocalState.Caption(Target.State)):"");
             return text;
         }}
-        internal int NeededHeight(int width){return 164+(setupShown?48:0)+ClientRows+TextRenderer.MeasureText(Body,Font,new Size(Math.Max(100,width-44),1000),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height;}
-        protected override void OnLayout(LayoutEventArgs e){base.OnLayout(e);Open.Bounds=new Rectangle(14,Height-54,164,40);Stop.Bounds=new Rectangle(185,Height-54,144,40);Logs.Bounds=new Rectangle(Stop.Visible?336:185,Height-54,140,40);Setup.Bounds=new Rectangle(14,Height-102,Math.Min(Math.Max(120,Width-28),300),40);}
+        const int TwoRowsBelow=876;
+        internal int NeededHeight(int width){return 164+(width<TwoRowsBelow?48:0)+(setupShown?48:0)+ClientRows+TextRenderer.MeasureText(Body,Font,new Size(Math.Max(100,width-44),1000),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height;}
+        protected override void OnLayout(LayoutEventArgs e){base.OnLayout(e);
+            int cols=Width<TwoRowsBelow?2:4, y=Height-(cols==2?102:54);
+            int cell=Math.Max(1,(Width-36-(cols-1)*8)/cols);
+            var actions=new[]{Open,Stop,Logs,Deploy};
+            for(int i=0;i<actions.Length;i++)actions[i].Bounds=new Rectangle(18+i%cols*(cell+8),y+i/cols*48,cell,40);
+            Setup.Bounds=new Rectangle(14,y-48,Math.Min(Math.Max(120,Width-28),300),40);}
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);if(Target==null)return;var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;PaintUi.Box(g,new Rectangle(0,0,Width-1,Height-1),11,Colors.Surface,Colors.Border);
             PaintUi.Text(g,L.Text(SshMode?"SSH 地址":"连接状态"),Font,new Rectangle(18,10,100,24),Colors.Muted);PaintUi.Text(g,SshMode?(Ssh==null?"":Ssh.Address):StatusOverride.Length>0?L.Text(StatusOverride):L.Text(LocalState.Caption(Target.State)),Font,new Rectangle(130,10,Width-148,24),!SshMode&&Target.State=="connected"?Colors.Success:Colors.Text,true);
-            PaintUi.Text(g,L.Text("登录方式"),Font,new Rectangle(18,40,100,24),Colors.Muted);PaintUi.Text(g,SshMode?(Ssh==null?"SSH":"SSH · "+L.Text(Ssh.UsesKey?"公钥":"密码")):Target.Url.Length==0?L.Text("网页桌面"):L.Text(Target.Mode),Font,new Rectangle(130,40,Width-148,24),Colors.Text,true);
+            PaintUi.Text(g,L.Text("登录方式"),Font,new Rectangle(18,40,100,24),Colors.Muted);PaintUi.Text(g,SshMode?(Ssh==null?"SSH":"SSH · "+L.Text(Ssh.UsesKey?"公钥":"密码")):Target.Url.Length==0?L.Text("ClaudeWeb"):L.Text(Target.Mode),Font,new Rectangle(130,40,Width-148,24),Colors.Text,true);
             int rows=ClientRows;if(rows>0){ClientRow(g,"Claude Desktop",Target.DesktopClient,70);ClientRow(g,"CLI",Target.CliClient,100);}
             using(var p=new Pen(Colors.Border))g.DrawLine(p,18,76+rows,Width-18,76+rows);
-            TextRenderer.DrawText(g,Body,Font,new Rectangle(18,88+rows,Width-36,Height-153-rows-(setupShown?48:0)),Colors.Muted,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g,Body,Font,new Rectangle(18,88+rows,Width-36,Height-153-rows-(setupShown?48:0)-(Width<TwoRowsBelow?48:0)),Colors.Muted,TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
         }
     }
 }

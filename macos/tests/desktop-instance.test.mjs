@@ -11,13 +11,13 @@ test('repeated opens reuse the authenticated backend without closing tools or ch
   let closed=0;
   const manager=await createManager({directory,version:'4.4.2',dispatcher:{forward:async()=>null,close:async()=>{closed++;}},secrets:async()=>{},detectShared:async()=>true,proxy:async()=>''});
   t.after(async()=>{await manager.close();fs.rmSync(directory,{recursive:true,force:true});});
-  const id=await manager.store.save({url:'https://fixture.invalid',label:'Saved cloud',password:'',autoLogin:false,icon:''},async()=>true);
-  const before=fs.readFileSync(path.join(directory,'targets.json'),'utf8');
+  const id=await manager.store.save({cloudcli:{url:'https://fixture.invalid',password:'',autoLogin:false},label:'Saved cloud',icon:''},async()=>true);
+  const before=fs.readFileSync(path.join(directory,'cloudcli-logins.json'),'utf8');
   const controls=[...manager.store.controlMap()];
   const previous={pid:process.pid,origin:manager.origin,token:manager.token};
   for(let i=0;i<3;i++)assert.equal(await reuseDesktopManager(previous,{pid:process.pid,version:'4.4.2'}),true);
-  assert.equal(closed,0);assert.equal(manager.store.targets[0].id,id);
-  assert.equal(fs.readFileSync(path.join(directory,'targets.json'),'utf8'),before);
+  assert.equal(closed,0);assert.equal(manager.store.cloudcli.logins[0].id,id);
+  assert.equal(fs.readFileSync(path.join(directory,'cloudcli-logins.json'),'utf8'),before);
   assert.deepEqual([...manager.store.controlMap()],controls);
   assert.equal(await reuseDesktopManager(previous,{pid:process.pid,version:'4.4.3'}),false);
   assert.equal(await reuseDesktopManager({...previous,token:'0'.repeat(64)},{pid:process.pid,version:'4.4.2'}),false);

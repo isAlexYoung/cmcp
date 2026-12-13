@@ -108,7 +108,7 @@ test('a record whose script has gone is removed without touching anything',async
 });
 test('the connection settings save, and stopping closes what the settings ask for',async t=>{
   const f=fixture(t),state=new ManagerState(f.directory,f.secrets);
-  const id=await state.save({url:'https://first.invalid',label:'Web',password:'',autoLogin:false,icon:'',ssh:{host:'203.0.113.24',port:'22',username:'root',method:'password',keyPath:'',secret:''}},async()=>true);
+  const id=await state.save({cloudcli:{url:'https://first.invalid',password:'',autoLogin:false},label:'Web',password:'',autoLogin:false,icon:'',ssh:{host:'203.0.113.24',port:'22',username:'root',method:'password',keyPath:'',secret:''}},async()=>true);
   const pages=[],terminals=[],launches=[];
   const m=await createManager({...f,detectShared:async()=>true,proxy:async()=>'',dispatcher:{forward:async()=>null,close:async()=>{}},terminals:()=>[{id:'terminal',label:'Terminal',path:'/T.app'}],browsers:()=>[{id:'chrome',label:'Google Chrome',path:'/Applications/Google Chrome.app'}],
     closeBrowserPages:async(preferences,directory,target)=>{pages.push([preferences.browser,preferences.closeWeb,target]);return 0;},closeTerminals:async(directory,target)=>{terminals.push(target);return 1;},stopChannel:async()=>{},
@@ -117,9 +117,9 @@ test('the connection settings save, and stopping closes what the settings ask fo
   const snapshot=await (await fetch(m.origin+'/api/state',{headers:{'x-cmcp-token':m.token}})).json();
   assert.deepEqual(snapshot.browsers,[{id:'chrome',label:'Google Chrome'}]);
   assert.equal((await call('settings',{closeWeb:'yes'})).status,400);
-  assert.equal((await call('settings',{browser:'chrome',closeWeb:true,closeTerminal:true})).status,200);
+  assert.equal((await call('settings',{cloudcliBrowser:'chrome',closeCloudcli:true,closeTerminal:true})).status,200);
   assert.equal(new ManagerState(f.directory,f.secrets).preferences.closeTerminal,true);
-  await call('targets/stop',{id});assert.ok(await until(()=>pages.length===1));assert.deepEqual(pages[0],['chrome',true,id]);
+  await call('targets/stop',{id});assert.ok(await until(()=>pages.length===1));assert.deepEqual(pages[0],['chrome',true,'cloudcli:'+id]);
   assert.deepEqual((await call('targets/ssh-stop',{id})).body,{stopped:true,closedTerminals:true});assert.deepEqual(terminals,[id]);
   await call('targets/terminal',{id});assert.deepEqual(launches.pop(),{closeTerminal:true});
   await call('settings',{closeTerminal:false});

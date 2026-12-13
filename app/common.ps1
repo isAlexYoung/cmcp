@@ -5,7 +5,7 @@ try { Add-Type -AssemblyName System.Security } catch {}
 # Windows PowerShell 5.1 在旧系统上默认可能不启用 TLS 1.2，云电脑地址需要它
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
-$script:KitVersion = '4.25.7'
+$script:KitVersion = '4.26.0'
 $script:KitDir = $PSScriptRoot
 $script:StateDir = if ($env:CMCP_STATE_DIR) { [IO.Path]::GetFullPath($env:CMCP_STATE_DIR) } else { Join-Path (Split-Path $PSScriptRoot -Parent) 'user' }
 . (Join-Path $PSScriptRoot 'network-settings.ps1')
@@ -272,7 +272,6 @@ function Get-CloudTargets {
 }
 
 function Get-ConnectionTargets {
-    @(Get-CloudTargets)
     $file=Join-Path $script:StateDir 'cloudcli-logins.json'
     if (!(Test-Path -LiteralPath $file)) { $data=@{schema=1;logins=@()} } else { $data=Read-JsonFile $file }
     if ($data.schema -ne 1 -or @($data.logins).Count -gt 100) { throw 'ClaudeWeb 配置损坏，原文件已保留。' }
@@ -281,9 +280,10 @@ function Get-ConnectionTargets {
         [pscustomobject]@{name=('cloudcli:'+[string]$login.name);url=(Get-NormalizedUrl ([string]$login.url));password=[string]$login.secret;authMode='cloudcli';autoLogin=($login.autoLogin -eq $true);stamp=([string]$login.url+[string]$login.secret+[string]$login.autoLogin)}
     }
     $ssh=Read-JsonFile (Join-Path $script:StateDir 'ssh-logins.json')
-    foreach($l in @($ssh.logins)) { if (!$l) {continue}; foreach($app in @('web','cloudcli')) { if ($l.($app+'Tunnel') -ne $true) {continue}; $port=$l.($app+'Port'); $mode=if($app -eq 'web'){'shared-browser'}else{'cloudcli'}
-        [pscustomobject]@{name=('tunnel:'+$app+':'+$l.name);url=('http://127.0.0.1:'+$port);password=[string]$l.($app+'Secret');authMode=$mode;autoLogin=($l.($app+'AutoLogin') -eq $true)}
-    }}
+    foreach ($login in @($ssh.logins)) {
+        if (!$login -or $login.cloudcliTunnel -ne $true) { continue }
+        [pscustomobject]@{name=('tunnel:cloudcli:'+$login.name);url=('http://127.0.0.1:'+$login.cloudcliPort);password=[string]$login.cloudcliSecret;authMode='cloudcli';autoLogin=($login.cloudcliAutoLogin -eq $true)}
+    }
 }
 
 function Save-CloudTarget([string]$name, [string]$url, [string]$password, [string]$authMode = '', [bool]$AutoLogin = $false) {

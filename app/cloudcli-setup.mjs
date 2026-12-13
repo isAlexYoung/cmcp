@@ -50,7 +50,7 @@ export function planSetup(report,{login,connector,hasDirectUrl=false,directUrl='
   if(!report.os.supported)return stop(`只支持 Ubuntu 和 Debian；这台 VPS 是 ${report.os.pretty||report.os.id||'未知系统'}。未做任何修改。`);
   const [major,minor]=String(report.python||'0.0').split('.').map(Number);
   if(major<3||major===3&&minor<9)return stop(`VPS 上的 Python 是 ${report.python}，本机工具的 SSH 通道需要 3.9 或更新版本。未做任何修改。`);
-  if(report.webdesktop)return stop('这台 VPS 运行 WebDesktop，它的 ClaudeWeb 由 WebDesktop 连接，不需要初始化。未做任何修改。');
+  if(report.webdesktop)return stop('此设备不支持独立版 ClaudeWeb 初始化。未做任何修改。');
   const chosen=report.chosen;
   if(!chosen)return stop('没有在这台 VPS 上找到 ClaudeWeb 独立版或 CloudCLI（siteboon/claudecodeui）的服务或进程。请先安装并启动它。未做任何修改。');
   const standalone=chosen.claudeweb===true,product=standalone?'ClaudeWeb 独立版':'CloudCLI';
@@ -79,7 +79,6 @@ export function planSetup(report,{login,connector,hasDirectUrl=false,directUrl='
   }
   if(!report.mcp?.present)steps.push(`下次连接时在 ${user} 的 ~/.claude.json 中注册 CMCP 的本机连接器（原文件先备份）`);
   const save={cloudcliUser:runAs,cloudcliPort:port,cloudcliTunnel:hasDirectUrl?login.cloudcliTunnel===true:true,sshAutoStart:false};
-  if(port===(login.webPort??3000)){if(login.webTunnel)return {...stop(`ClaudeWeb 的端口 ${port} 与这台设备的 WebDesktop 隧道端口相同，请先在编辑页调整。未做任何修改。`),summary};save.webPort=port===3000?3002:3000;}
   if(port!==(login.cloudcliPort??3001))steps.push(`记录 ClaudeWeb 端口 ${port}`);
   if(!hasDirectUrl&&login.cloudcliTunnel!==true)steps.push(`启用 ClaudeWeb 的 SSH 隧道（VPS 本机端口 ${port}）`);
   return {summary,steps,save,install,needsPassword,account:user,port,url:hasDirectUrl?directUrl:'',kind:standalone?CLAUDEWEB:SELF_HOSTED,

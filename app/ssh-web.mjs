@@ -10,12 +10,19 @@ import {sshArguments,sshExitCode} from './ssh-mcp.mjs';
 import {spawnSshWithRecovery,HOST_KEY_RECOVERY_ERROR} from './ssh-host-key.mjs';
 
 export const tunnelName=(id,app)=>'tunnel:'+app+':'+id;
-export const sshWebRevision=l=>createHash('sha256').update(JSON.stringify([l.host,l.port,l.username,l.method,l.keyPath,l.secret,l.credentialId,...['web','cloudcli'].flatMap(app=>[l[app+'Tunnel'],l[app+'Port'],l[app+'AutoLogin'],l[app+'Secret'],l[app+'CredentialId']])])).digest('hex');
-export function tunnelIdentity(name){const m=/^tunnel:(web|cloudcli):(.+)$/.exec(name);return m?{app:m[1],id:m[2]}:null;}
-export function webTunnelTargets(logins){return logins.flatMap(l=>['web','cloudcli'].filter(app=>l[app+'Tunnel']===true).map(app=>{
-  const port=l[app+'Port']??(app==='web'?3000:3001);if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid SSH web port');
-  return {name:tunnelName(l.id??l.name,app),url:'http://127.0.0.1:'+port,authMode:app==='web'?'shared-browser':'cloudcli',autoLogin:l[app+'AutoLogin']===true,tunnel:{id:l.id??l.name,app},stamp:sshWebRevision(l)};
-}));}
+export const sshWebRevision=l=>createHash('sha256').update(JSON.stringify([
+  l.host,l.port,l.username,l.method,l.keyPath,l.secret,l.credentialId,
+  l.cloudcliTunnel,l.cloudcliPort,l.cloudcliAutoLogin,l.cloudcliSecret,l.cloudcliCredentialId
+])).digest('hex');
+export function tunnelIdentity(name){const m=/^tunnel:cloudcli:(.+)$/.exec(name);return m?{app:'cloudcli',id:m[1]}:null;}
+export function webTunnelTargets(logins){
+  return logins.filter(l=>l.cloudcliTunnel===true).map(l=>{
+    const port=l.cloudcliPort??3001,id=l.id??l.name;
+    if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid SSH web port');
+    return {name:tunnelName(id,'cloudcli'),url:'http://127.0.0.1:'+port,authMode:'cloudcli',
+      autoLogin:l.cloudcliAutoLogin===true,tunnel:{id,app:'cloudcli'},stamp:sshWebRevision(l)};
+  });
+}
 export function readTunnelTargets(directory){try{const file=path.join(directory,'ssh-logins.json'),s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1||s.size>1024*1024)throw Error('Invalid SSH state');const data=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));if(data.schema!==1||!Array.isArray(data.logins)||data.logins.length>100)throw Error('Invalid SSH state');return webTunnelTargets(data.logins);}catch(e){if(e.code==='ENOENT')return [];throw e;}}
 const pools=new Map();
 const sshIssue=code=>({state:'error',message:({SSH_AUTH:'SSH 认证失败，请检查密码或密钥。',SSH_HOST_KEY:HOST_KEY_RECOVERY_ERROR,SSH_START:'无法启动 SSH 客户端，请检查系统的 OpenSSH 安装。'})[code]||'SSH 隧道未能建立，请检查 SSH 配置。'});
@@ -40,15 +47,17 @@ export async function acquireWebTunnel({directory,id,login,env=process.env,ssh='
   sshArguments(login);const key=path.resolve(directory)+'\0'+id,revision=sshWebRevision(login);let pool=pools.get(key);
   if(pool&&pool.revision!==revision)throw Error('请先停止此设备的 SSH 隧道，再修改 SSH 信息。');
   if(!pool){pool={revision,refs:0,closed:false,bridges:[],child:null};pool.killAtExit=()=>pool.child?.kill();process.once('exit',pool.killAtExit);pools.set(key,pool);pool.ready=(async()=>{
-    const remote=[login.webPort??3000,login.cloudcliPort??3001];if(remote.some(p=>!Number.isInteger(p)||p<1||p>65535)||remote[0]===remote[1])throw Error('WebDesktop 和 ClaudeWeb 的服务端口必须有效且不同。');
-    const local=[await freePort(),await freePort()];for(let i=0;i<2;i++)pool.bridges.push(await loopbackBridge(local[i],remote[i]));
+    const remote=[login.cloudcliPort??3001];
+    if(!Number.isInteger(remote[0])||remote[0]<1||remote[0]>65535)throw Error('请填写有效的 ClaudeWeb 端口。');
+    const local=[await freePort()];
+    pool.bridges.push(await loopbackBridge(local[0],remote[0]));
     const args=sshArguments(login,{background:true});args.unshift('-F','none');const at=args.indexOf('ClearAllForwardings=yes');args[at]='ClearAllForwardings=no';args.splice(args.indexOf('--'),0,'-N','-o','ExitOnForwardFailure=yes',...local.flatMap((p,i)=>['-L',`127.0.0.1:${p}:127.0.0.1:${remote[i]}`]));
     const start=()=>{let stderr='';const child=pool.child=spawnSshWithRecovery(ssh,args,{env,windowsHide:true,stdio:['ignore','ignore','pipe']},{login,spawnProcess,knownHostsFile});child.stderr.on('data',c=>stderr=(stderr+c).slice(-8192));const ended=new Promise(resolve=>{child.once('error',()=>resolve('SSH_START'));child.once('exit',()=>resolve(sshExitCode(stderr)));});return {child,ended};};
     let active=start(),failure;active.ended.then(code=>failure=code);const until=Date.now()+90000;
     while(!pool.closed&&!failure&&Date.now()<until){if(await reachable(local[0]))break;await delay(100);}
     if(pool.closed||failure||!await reachable(local[0]))throw Object.assign(Error(failure==='SSH_HOST_KEY'?HOST_KEY_RECOVERY_ERROR:failure==='SSH_AUTH'?'SSH 认证失败，请检查密码或密钥。':'SSH 隧道未能建立，请检查 SSH 配置。'),{code:failure||'SSH_TIMEOUT'});
     pool.background=(async()=>{while(!pool.closed){const code=await active.ended;if(pool.closed)return;if(['SSH_HOST_KEY','SSH_AUTH','SSH_START'].includes(code)){pool.error=code;return;}await delay(3000);if(!pool.closed)active=start();}})();
-    return {web:pool.bridges[0].origin,cloudcli:pool.bridges[1].origin};
+    return {cloudcli:pool.bridges[0].origin};
   })();pool.ready.catch(()=>{if(pools.get(key)===pool)pools.delete(key);pool.closed=true;process.removeListener('exit',pool.killAtExit);pool.child?.kill();for(const b of pool.bridges)b.close().catch(()=>{});});}
   pool.refs++;let released=false,rejectAborted;const cancelled=new Promise((_,reject)=>rejectAborted=reject);const close=async()=>{if(released)return;released=true;signal?.removeEventListener('abort',abort);if(--pool.refs===0){pool.closed=true;if(pools.get(key)===pool)pools.delete(key);process.removeListener('exit',pool.killAtExit);pool.child?.kill();await Promise.allSettled(pool.bridges.map(b=>b.close()));}};const abort=()=>{rejectAborted(signal.reason);close().catch(()=>{});};signal?.addEventListener('abort',abort,{once:true});
   try{if(signal?.aborted)throw signal.reason;const urls=await Promise.race([pool.ready,cancelled]);if(signal?.aborted)throw signal.reason;return {...urls,close,getIssue:()=>pool.error?sshIssue(pool.error):null};}catch(e){await close();throw e;}

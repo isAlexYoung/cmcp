@@ -35,7 +35,11 @@ namespace CMCP {
         protected virtual int WheelOffset { get { return -AutoScrollPosition.Y; } }
         protected virtual int WheelLimit { get { return Math.Max(0,DisplayRectangle.Height-ClientSize.Height); } }
         protected virtual bool AnimateWheel { get { return true; } }
-        protected virtual bool CoalesceWheelInput { get { return false; } }
+        // Each notch contributes its own smooth displacement. Restarting a single
+        // ease-out on every message creates a visible surge at each notch.
+        struct WheelStep { internal double Start; internal int Distance; }
+        readonly List<WheelStep> impulses=new List<WheelStep>();
+        protected virtual void EndWheel() {}
         protected virtual void BeginWheel() {}
         protected virtual void ScrollWheelTo(int value){AutoScrollPosition=new Point(-AutoScrollPosition.X,value);HideBars();Update();}
         internal EditorViewport(bool displayPaced=false){
@@ -62,14 +66,40 @@ namespace CMCP {
                 return true;
             }
             bool first=!Gliding;
+            if(displayPaced){
+                if(first){
+                    BeginWheel();glideClock.Restart();glideTarget=glideApplied=current;
+                }else if(Math.Sign(glideTarget-current)==Math.Sign(delta)){
+                    impulses.Clear();glideTarget=current;
+                }
+                int goal=Math.Max(0,Math.Min(max,glideTarget-delta));
+                if(goal==current){StopGlide();return true;}
+                if(goal!=glideTarget)impulses.Add(new WheelStep{Start=glideClock.Elapsed.TotalMilliseconds,Distance=goal-glideTarget});
+                glideTarget=goal;
+                StartGlide();if(first)GlideStep();
+                return true;
+            }
             glideTarget=Math.Max(0,Math.Min(max,(first?current:glideTarget)-delta));
             if(glideTarget==current){StopGlide();return true;}
             if(first)BeginWheel();
             glideFrom=current;glideClock.Restart();
-            StartGlide();if(first||!CoalesceWheelInput)GlideStep();
+            StartGlide();GlideStep();
             return true;
         }
         void GlideStep(){
+            if(displayPaced){
+                double now=glideClock.Elapsed.TotalMilliseconds,position=glideTarget;
+                for(int i=impulses.Count-1;i>=0;i--){
+                    var step=impulses[i];double u=(now-step.Start+10)/180;
+                    if(u>=1){impulses.RemoveAt(i);continue;}
+                    position-=step.Distance*(1-u*u*(3-2*u));
+                }
+                int offset=Math.Max(0,Math.Min(WheelLimit,(int)Math.Round(position)));
+                if(offset!=WheelOffset)ScrollWheelTo(offset);
+                glideApplied=WheelOffset;
+                if(impulses.Count==0||glideApplied==glideTarget)StopGlide();
+                return;
+            }
             double t=Math.Min(1,(glideClock.Elapsed.TotalMilliseconds+GlideFrame)/GlideMilliseconds);
             int next=glideFrom+(int)Math.Round((glideTarget-glideFrom)*Motion.EaseOut(t));
             if(next!=WheelOffset)ScrollWheelTo(next);
@@ -77,7 +107,7 @@ namespace CMCP {
             if(t>=1||glideApplied==glideTarget)StopGlide();
         }
         protected void StopGlide(){
-            if(wheelFrames!=null){wheelFrames.Stop();wheelFrames=null;}
+            if(wheelFrames!=null){wheelFrames.Stop();wheelFrames=null;impulses.Clear();EndWheel();}
             glide.Stop();
             if(fineTimer){fineTimer=false;try{timeEndPeriod(1);}catch(DllNotFoundException){}catch(EntryPointNotFoundException){}}
         }
@@ -137,22 +167,44 @@ namespace CMCP {
         const int ColumnWidth=680,RowPadding=16,LabelWidth=124;
         internal readonly ModernButton Back = new ModernButton { Glyph="back",Text="返回",Nav=true,AccessibleName="返回设备列表" };
         internal readonly ModernButton Save = new ModernButton { Glyph="check",Text="保存",Primary=true,AccessibleName="保存设备" };
-        internal readonly EditorInput NameInput = new EditorInput(), NoteInput = new EditorInput{Height=64}, UrlInput = new EditorInput(), PasswordInput = new EditorInput();
+        internal readonly EditorInput NameInput = new EditorInput(), NoteInput = new EditorInput{Height=64};
         internal readonly EditorInput HostInput = new EditorInput(), PortInput = new EditorInput(), UserInput = new EditorInput(), SshSecretInput = new EditorInput(), KeyInput = new EditorInput();
         internal readonly EditorInput CloudUrlInput=new EditorInput(),CloudPasswordInput=new EditorInput();
         internal readonly ToggleSwitch CloudRemember=new ToggleSwitch{Size=new Size(48,30)};
+        internal readonly EditorInput Domain=new EditorInput(),ZoneId=new EditorInput(),AccountId=new EditorInput(),Token=new EditorInput();
+        internal readonly ToggleSwitch BindDomain=new ToggleSwitch{Size=new Size(48,30)};
         readonly CloudCliLogin savedCloud;
-        internal readonly EditorInput WebPortInput=new EditorInput(),CloudPortInput=new EditorInput(),WebTunnelPassword=new EditorInput(),CloudTunnelPassword=new EditorInput();
-        internal readonly ToggleSwitch WebTunnel=new ToggleSwitch{Size=new Size(48,30)},CloudTunnel=new ToggleSwitch{Size=new Size(48,30)},WebTunnelRemember=new ToggleSwitch{Size=new Size(48,30)},CloudTunnelRemember=new ToggleSwitch{Size=new Size(48,30)};
+        ModernButton Reveal(EditorInput field, Func<string> saved){
+            var button=new ModernButton{Text="查看",Neutral=true,CenterText=true,Size=new Size(68,38)};
+            button.Click+=delegate{
+                var box=field.Box;
+                if(box.UseSystemPasswordChar){
+                    if(box.TextLength==0){
+                        try{
+                            var cipher=saved();
+                            if(String.IsNullOrEmpty(cipher))return;
+                            var text=System.Text.Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(cipher),null,System.Security.Cryptography.DataProtectionScope.CurrentUser));
+                            using(var dialog=new Form{Text="ClaudeWeb",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(440,64),ShowInTaskbar=false,MaximizeBox=false,MinimizeBox=false}){
+                                dialog.Controls.Add(new TextBox{ReadOnly=true,Text=text,Bounds=new Rectangle(16,18,408,32),Font=Font});
+                                dialog.ShowDialog(this);
+                            }
+                        }catch{ShowError("无法读取已保存的密码。");}
+                        return;
+                    }
+                }
+                box.UseSystemPasswordChar=!box.UseSystemPasswordChar;button.Text=box.UseSystemPasswordChar?"查看":"隐藏";
+            };
+            return button;
+        }
+        internal readonly EditorInput CloudPortInput=new EditorInput(),CloudTunnelPassword=new EditorInput();
+        internal readonly ToggleSwitch CloudTunnel=new ToggleSwitch{Size=new Size(48,30)},CloudTunnelRemember=new ToggleSwitch{Size=new Size(48,30)};
         internal bool HasCloud {get{return CloudUrlInput.Box.Text.Trim().Length>0;}}
         // Starts the device's SSH channel with CMCP. A self-hosted CloudCLI needs it for local tools.
         internal readonly ToggleSwitch AutoChannel=new ToggleSwitch{Size=new Size(48,30)};
         readonly string cloudKind;
-        internal readonly ToggleSwitch Remember = new ToggleSwitch{Size=new Size(48,30)}, HideAddress = new ToggleSwitch{Size=new Size(48,30)};
+        internal readonly ToggleSwitch HideAddress = new ToggleSwitch{Size=new Size(48,30)};
         internal readonly DropdownField MethodField = new DropdownField(new[]{new KeyValuePair<string,string>("password","密码"),new KeyValuePair<string,string>("key","公钥")}){Height=38,Value="password"};
-        internal bool AutoLogin {get{return Remember.Checked;}}
         internal bool IsNew { get { return TargetName.Length==0; } }
-        internal string Password { get { return PasswordInput.Box.Text; } }
         readonly ModernButton choose = new ModernButton { Text="选择本机图片",Neutral=true,CenterText=true,Size=new Size(156,36) }, reset = new ModernButton { Text="恢复默认",CenterText=true,Size=new Size(90,36) };
         readonly ModernButton browse = new ModernButton { Text="浏览…",Neutral=true,CenterText=true,Size=new Size(84,38) }, forget = new ModernButton { Text="清除",Neutral=true,CenterText=true,Size=new Size(64,38) };
         readonly Label pageTitle = new Label{TextAlign=ContentAlignment.MiddleLeft}, group = new Label(), error = new Label{TextAlign=ContentAlignment.MiddleLeft};
@@ -170,15 +222,11 @@ namespace CMCP {
         internal Action<Control,int,Action> AnimateContent;
         internal event Action BackRequested, SaveRequested;
         internal readonly string TargetName;
-        readonly string initialUrl;
-        readonly bool storedAutoPassword;
         readonly SshLogin savedSsh;
         bool forgetSecret;
         internal string DisplayName { get { return NameInput.Box.Text.Trim(); } }
         internal string Note { get { return NoteInput.Box.Text.Trim(); } }
-        internal string Url { get { return UrlInput.Box.Text.Trim(); } }
         internal string IconData;
-        internal bool HasWeb { get { return Url.Length>0; } }
         internal bool HasSsh { get { return HostInput.Box.Text.Trim().Length>0||UserInput.Box.Text.Trim().Length>0||(UsesKey&&KeyInput.Box.Text.Trim().Length>0); } }
         internal bool UsesKey { get { return MethodField.Value=="key"; } }
         internal bool PreferSsh { get { return preferSsh; } }
@@ -187,21 +235,19 @@ namespace CMCP {
         internal TargetEditorPage(Target target, CardPreference preference, Palette palette, SshLogin login = null,CloudCliLogin cloudLogin=null,string cloudcliKind="") {
             savedCloud=cloudLogin;cloudKind=cloudcliKind??"";
             AutoChannel.Checked=login!=null&&login.dualConnection;AutoChannel.AccessibleName=L.Text("启用 SSH 与网址双通道连接");
-            WebPortInput.Box.Text=Convert.ToString(login==null?3000:login.webPort);CloudPortInput.Box.Text=Convert.ToString(login==null?3001:login.cloudcliPort);
-            WebTunnel.Checked=login!=null&&login.webTunnel;CloudTunnel.Checked=login!=null&&login.cloudcliTunnel;
-            WebTunnelRemember.Checked=login!=null&&login.webAutoLogin;CloudTunnelRemember.Checked=login!=null&&login.cloudcliAutoLogin;
-            WebTunnelPassword.Box.UseSystemPasswordChar=CloudTunnelPassword.Box.UseSystemPasswordChar=true;
-            WebTunnelPassword.Box.MaxLength=CloudTunnelPassword.Box.MaxLength=256;WebPortInput.Box.MaxLength=CloudPortInput.Box.MaxLength=5;
-            WebTunnelPassword.Cue=CloudTunnelPassword.Cue="手动登录可留空；已保存的密码留空保留";
+            CloudPortInput.Box.Text=Convert.ToString(login==null?3001:login.cloudcliPort);
+            CloudTunnel.Checked=login!=null&&login.cloudcliTunnel;
+            CloudTunnelRemember.Checked=login!=null&&login.cloudcliAutoLogin;
+            CloudTunnelPassword.Box.UseSystemPasswordChar=true;
+            CloudTunnelPassword.Box.MaxLength=256;CloudPortInput.Box.MaxLength=5;
+            CloudTunnelPassword.Cue="手动登录可留空；已保存的密码留空保留";
             TargetName=target.Name;IconData=preference.icon;Dock=DockStyle.Fill;Font=UiFont.Points(11F);colors=palette;
-            initialUrl=target.Url;storedAutoPassword=target.AutoLogin&&target.HasSavedPassword;savedSsh=login;
+            savedSsh=login;
             DoubleBuffered=true;SetStyle(ControlStyles.ResizeRedraw|ControlStyles.AllPaintingInWmPaint,true);
             side.Font=UiFont.Points(10.5F);sheet.Font=UiFont.Points(10.5F);group.Font=UiFont.Points(9F);pageTitle.Font=UiFont.Points(13F,FontStyle.Bold);
             NameInput.Box.MaxLength=80;NameInput.Box.Text=preference.label;
             NoteInput.Box.Multiline=true;NoteInput.Box.MaxLength=200;NoteInput.Box.Text=preference.note??"";
-            UrlInput.Box.MaxLength=300;UrlInput.Box.Text=target.Url;UrlInput.Cue="https://";
-            PasswordInput.Box.UseSystemPasswordChar=true;PasswordInput.Box.MaxLength=256;PasswordInput.Cue=target.HasSavedPassword?"已加密保存；同一地址留空保留":"手动网页桌面登录可留空";
-            Remember.Checked=target.AutoLogin;HideAddress.Checked=preference.hideAddress;HideAddress.AccessibleName=L.Text("隐藏卡片中的网址和IP");
+            HideAddress.Checked=preference.hideAddress;HideAddress.AccessibleName=L.Text("隐藏卡片中的网址和IP");
             CloudUrlInput.Box.MaxLength=300;CloudUrlInput.Cue="https://";CloudUrlInput.Box.Text=cloudLogin==null?"":cloudLogin.url;
             CloudPasswordInput.Box.UseSystemPasswordChar=true;CloudPasswordInput.Box.MaxLength=256;CloudPasswordInput.Cue=cloudLogin!=null&&cloudLogin.secret.Length>0?"已加密保存；同一地址留空保留":"手动 ClaudeWeb 登录可留空";CloudRemember.Checked=cloudLogin!=null&&cloudLogin.autoLogin;
             HostInput.Box.MaxLength=253;PortInput.Box.MaxLength=5;UserInput.Box.MaxLength=64;KeyInput.Box.MaxLength=512;
@@ -211,6 +257,14 @@ namespace CMCP {
             if(target.Url.Length==0&&login!=null)preferSsh=true;
             if(preference.loginMode.Length>0)preferSsh=preference.loginMode=="ssh";
             MethodField.Chosen+=key=>{MethodField.Value=key;MethodField.Invalidate();forgetSecret=false;RefreshMethod();LayoutSheet();ApplyVisibility();};
+            Domain.Box.MaxLength=253;Domain.Cue="example.com";
+            ZoneId.Box.MaxLength=AccountId.Box.MaxLength=32;
+            Token.Box.MaxLength=200;Token.Box.UseSystemPasswordChar=true;
+            if(login!=null){
+                Domain.Box.Text=login.domain;ZoneId.Box.Text=login.zoneId;AccountId.Box.Text=login.accountId;
+                BindDomain.Checked=login.bindDomain;
+                if(!String.IsNullOrEmpty(login.tokenCipher))Token.Cue="已加密保存；留空保留";
+            }
             BuildCategories();
             Back.Click+=delegate{if(BackRequested!=null)BackRequested();};
             Save.Click+=delegate{if(ValidateFields()&&SaveRequested!=null)SaveRequested();};
@@ -224,7 +278,7 @@ namespace CMCP {
                 if(picker.ShowDialog(FindForm())==DialogResult.OK)KeyInput.Box.Text=picker.FileName;
             }};
             forget.Click+=delegate{forgetSecret=true;SshSecretInput.Box.Clear();RefreshMethod();LayoutSheet();ApplyVisibility();};
-            foreach(var input in new[]{UrlInput,CloudUrlInput,HostInput,UserInput,KeyInput})input.Box.TextChanged+=delegate{RefreshTabs();};
+            foreach(var input in new[]{CloudUrlInput,HostInput,UserInput,KeyInput})input.Box.TextChanged+=delegate{RefreshTabs();};
             foreach(var input in new[]{HostInput,UserInput,KeyInput})input.Box.TextChanged+=delegate{RefreshMethod();LayoutSheet();ApplyVisibility();};
             top.Controls.Add(pageTitle);pageTitle.Bounds=new Rectangle(58,0,420,55);
             top.Paint+=delegate(object sender,PaintEventArgs e){
@@ -243,7 +297,6 @@ namespace CMCP {
             Controls.Add(viewport);Controls.Add(footer);Controls.Add(top);Controls.Add(side);
             Save.Text=IsNew?"添加":"保存";group.Text=L.Text(IsNew?"添加设备":"编辑设备");
             tips.SetToolTip(Back,"返回列表，不保存本次修改");tips.SetToolTip(choose,"选择 PNG、JPEG 或 ICO，最多 1 MiB");tips.SetToolTip(reset,"移除自定义图标，使用默认图标");tips.SetToolTip(Save,"保存这台设备的修改");
-            tips.SetToolTip(Remember,"仅用于网页桌面登录。密码使用当前 Windows 账户加密，不会显示原密码；旧版仍沿用原有登录方式。");
             tips.SetToolTip(SshSecretInput,"密码或口令使用当前 Windows 账户加密，不会显示原内容。");
             side.SizeChanged+=delegate{LayoutSide();};viewport.SizeChanged+=delegate{PlaceSheet();};sheet.SizeChanged+=delegate{LayoutSheet();};
             footer.SizeChanged+=delegate{Save.Bounds=new Rectangle(Math.Max(28,footer.Width-156),18,128,42);error.Bounds=new Rectangle(28,8,Math.Max(10,footer.Width-200),62);};
@@ -269,14 +322,9 @@ namespace CMCP {
             AddRow(looks,"名称",NameInput);
             AddRow(looks,"备注",NoteInput).Height=84;
             var display=AddSection(general,"显示");AddRow(display,"隐藏卡片中的网址和IP",HideAddress,48);
-            var address=AddSection(web,"WebDesktop");
-            AddRow(address,"网页地址",UrlInput);
-            AddRow(address,"密码",PasswordInput);
-            var auto=AddSection(web,"自动登录","打开后，保存时不登录；启动连接后自动尝试一次。新登录可能让旧页面下线。关闭会删除共享模式保存的密码。");
-            AddRow(auto,"记住密码",Remember,48);
-            var cloudAddress=AddSection(web,"ClaudeWeb");AddRow(cloudAddress,"ClaudeWeb 地址",CloudUrlInput);AddRow(cloudAddress,"密码",CloudPasswordInput);
+            var cloudAddress=AddSection(web,"ClaudeWeb");AddRow(cloudAddress,"ClaudeWeb 地址",CloudUrlInput);AddRow(cloudAddress,"密码",CloudPasswordInput,0,Reveal(CloudPasswordInput,()=>savedCloud==null?"":savedCloud.secret));
             var cloudAuto=AddSection(web,"自动登录","打开后，保存时不登录；启动连接后自动尝试一次。新登录可能让旧页面下线。");AddRow(cloudAuto,"记住密码",CloudRemember,48);
-            var link=AddSection(ssh,"连接","SSH 凭据由 WebDesktop、ClaudeWeb 和 Terminal 共用。");
+            var link=AddSection(ssh,"连接","搭建 ClaudeWeb 需要 root 或免密 sudo。");
             AddRow(link,"主机",HostInput);
             AddRow(link,"端口",PortInput,96);
             var login=AddSection(ssh,"认证");
@@ -284,8 +332,10 @@ namespace CMCP {
             AddRow(login,"用户名",UserInput);
             secretRow=AddRow(login,"密码",SshSecretInput,0,forget);
             keyRow=AddRow(login,"私钥",KeyInput,0,browse);
-            var wt=AddSection(ssh,"WebDesktop","服务端口是 VPS 本机的网页端口；访问密码与 SSH 密码不同。");AddRow(wt,"启用 SSH 隧道",WebTunnel,48);AddRow(wt,"服务端口",WebPortInput,96);AddRow(wt,"访问密码",WebTunnelPassword);AddRow(wt,"自动登录",WebTunnelRemember,48);
-            var ct=AddSection(ssh,"ClaudeWeb","同时填写同一台 VPS 的 ClaudeWeb 网址和 SSH 信息时生效。启用后，本机工具可在两条通道间切换，Claude 只显示一个本机连接器。");AddRow(ct,"启用 SSH 隧道",CloudTunnel,48);AddRow(ct,"服务端口",CloudPortInput,96);AddRow(ct,"访问密码",CloudTunnelPassword);AddRow(ct,"自动登录",CloudTunnelRemember,48);AddRow(ct,"启用 SSH 与网址双通道连接",AutoChannel,48);
+            var ct=AddSection(ssh,"ClaudeWeb","同时填写同一台 VPS 的 ClaudeWeb 网址和 SSH 信息时生效。启用后，本机工具可在两条通道间切换，Claude 只显示一个本机连接器。");AddRow(ct,"启用 SSH 隧道",CloudTunnel,48);AddRow(ct,"服务端口",CloudPortInput,96);AddRow(ct,"访问密码",CloudTunnelPassword,0,Reveal(CloudTunnelPassword,()=>savedSsh==null?"":savedSsh.cloudcliSecret));AddRow(ct,"自动登录",CloudTunnelRemember,48);AddRow(ct,"启用 SSH 与网址双通道连接",AutoChannel,48);
+            var domain=AddSection(ssh,"Cloudflare 域名（可选）","填写 Cloudflare 托管的根域名。开启后，搭建时会创建随机子域名并绑定，不会替换已有域名。");
+            AddRow(domain,"域名",Domain);AddRow(domain,"区域 ID (Zone ID)",ZoneId);AddRow(domain,"账户 ID",AccountId);
+            AddRow(domain,"API Token",Token);AddRow(domain,"搭建时绑定域名",BindDomain,48);
             AddSection(ssh,"Terminal","使用上方的 SSH 凭据打开终端；终端程序可在设置的连接页面选择。");
         }
         bool SecretStillUsable { get {
@@ -307,7 +357,7 @@ namespace CMCP {
         }
         void RefreshTabs(){
             if(web.Tab==null)return;
-            web.Tab.Dot=web.Tab.DotOk=HasWeb||HasCloud;ssh.Tab.Dot=ssh.Tab.DotOk=HasSsh;
+            web.Tab.Dot=web.Tab.DotOk=HasCloud;ssh.Tab.Dot=ssh.Tab.DotOk=HasSsh;
             web.Tab.Invalidate();ssh.Tab.Invalidate();
         }
         void LayoutSide(){
@@ -382,7 +432,7 @@ namespace CMCP {
         internal void ShowGeneral(){Show(general,false);}
         internal void ShowWeb(){Show(web,false);}
         internal void ShowSsh(){Show(ssh,false);}
-        internal bool LayoutFits { get { return NameInput.Right<=sheet.Width && UrlInput.Right<=sheet.Width && HostInput.Right<=sheet.Width && browse.Right<=sheet.Width && Save.Right<=footer.Width && Back.Right<=side.Width; } }
+        internal bool LayoutFits { get { return NameInput.Right<=sheet.Width && CloudUrlInput.Right<=sheet.Width && HostInput.Right<=sheet.Width && browse.Right<=sheet.Width && Save.Right<=footer.Width && Back.Right<=side.Width; } }
         internal void Apply(Palette palette) {
             colors=palette;tips.Apply(colors);
             BackColor=top.BackColor=viewport.BackColor=footer.BackColor=sheet.BackColor=colors.Page;sheet.Colors=colors;
@@ -414,28 +464,30 @@ namespace CMCP {
         }
         internal void ShowError(string message) { error.Text=L.Message(message); }
         internal void SetBusy(bool busy){
-            foreach(var control in new Control[]{Save,Back,choose,reset,browse,forget,NameInput,NoteInput,UrlInput,PasswordInput,Remember,HideAddress,HostInput,PortInput,UserInput,SshSecretInput,KeyInput,MethodField,CloudUrlInput,CloudPasswordInput,CloudRemember,WebPortInput,CloudPortInput,AutoChannel,WebTunnelPassword,CloudTunnelPassword,WebTunnel,CloudTunnel,WebTunnelRemember,CloudTunnelRemember})control.Enabled=!busy;
+            foreach(var control in new Control[]{Save,Back,Domain,ZoneId,AccountId,Token,BindDomain,choose,reset,browse,forget,NameInput,NoteInput,HideAddress,HostInput,PortInput,UserInput,SshSecretInput,KeyInput,MethodField,CloudUrlInput,CloudPasswordInput,CloudRemember,CloudPortInput,AutoChannel,CloudTunnelPassword,CloudTunnel,CloudTunnelRemember})control.Enabled=!busy;
             if(!busy)RefreshMethod();
         }
         bool Fail(Category category,string message){Show(category,false);ShowError(message);return false;}
         internal bool ValidateFields() {
-            Uri parsed;
             if(DisplayName.Any(Char.IsControl))return Fail(general,"名称不能包含控制字符。");
             if(Note.Any(c=>Char.IsControl(c)&&c!='\r'&&c!='\n'))return Fail(general,"备注不能包含控制字符。");
-            if(!HasWeb&&!HasSsh&&!HasCloud)return Fail(current==general?web:current,"请至少填写一种登录方式：网页桌面、ClaudeWeb 或 SSH。");
+            if(!HasSsh&&!HasCloud)return Fail(current==general?web:current,"请填写 ClaudeWeb 地址或 SSH 信息。");
             if(HasCloud){
                 if(!CloudCliLogin.ValidUrl(CloudUrlInput.Box.Text.Trim()))return Fail(web,"请输入完整的 ClaudeWeb HTTPS 地址，不含路径或登录信息。");
                 if(CloudRemember.Checked&&CloudPasswordInput.Box.Text.Length==0&&(savedCloud==null||savedCloud.secret.Length==0||savedCloud.url.TrimEnd('/')!=CloudUrlInput.Box.Text.Trim().TrimEnd('/')))return Fail(web,"请填写 ClaudeWeb 自动登录密码；更换地址时需要重新填写。");
             }
-            if(HasWeb){
-                if(!Uri.TryCreate(Url,UriKind.Absolute,out parsed)||parsed.Scheme!="https"||parsed.UserInfo.Length>0||parsed.AbsolutePath!="/"||parsed.Query.Length>0||parsed.Fragment.Length>0)return Fail(web,"请输入完整的 HTTPS 网页地址，不含路径或登录信息。");
-                if(AutoLogin&&Password.Length==0&&(!storedAutoPassword||!String.Equals(Url.TrimEnd('/'),initialUrl.TrimEnd('/'),StringComparison.OrdinalIgnoreCase)))return Fail(web,"请填写自动登录密码；更换地址时需要重新填写。");
+            if(BindDomain.Checked||Token.Box.TextLength>0||Domain.Box.TextLength+ZoneId.Box.TextLength+AccountId.Box.TextLength>0){
+                if(!HasSsh)return Fail(ssh,"绑定域名需要填写 SSH 信息。");
+                if(Token.Box.TextLength>0&&!System.Text.RegularExpressions.Regex.IsMatch(Token.Box.Text.Trim(),@"\A[A-Za-z0-9_-]{20,200}\z"))return Fail(ssh,"API Token 格式无效。");
+                if(BindDomain.Checked&&(!System.Text.RegularExpressions.Regex.IsMatch(Domain.Box.Text.Trim().ToLowerInvariant(),@"\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z")
+                    ||new[]{ZoneId,AccountId}.Any(x=>!System.Text.RegularExpressions.Regex.IsMatch(x.Box.Text.Trim(),@"\A[a-fA-F0-9]{32}\z"))
+                    ||Token.Box.TextLength==0&&!KeepToken()))return Fail(ssh,"请填写 Cloudflare 托管域名、区域 ID、账户 ID 和 API Token。");
             }
-            if(HasSsh||WebTunnel.Checked||CloudTunnel.Checked){
-                int wp,cp;if(!HasSsh)return Fail(ssh,"请先填写共用的 SSH 主机和用户名。");
-                if(!Int32.TryParse(WebPortInput.Box.Text,out wp)||wp<1||wp>65535||!Int32.TryParse(CloudPortInput.Box.Text,out cp)||cp<1||cp>65535||wp==cp)return Fail(ssh,"WebDesktop 和 ClaudeWeb 的服务端口必须有效且不同。");
+            if(HasSsh||CloudTunnel.Checked){
+                int cp;if(!HasSsh)return Fail(ssh,"请先填写共用的 SSH 主机和用户名。");
+                if(!Int32.TryParse(CloudPortInput.Box.Text,out cp)||cp<1||cp>65535)return Fail(ssh,"请填写有效的 ClaudeWeb 端口。");
                 bool same=savedSsh!=null&&savedSsh.host==HostInput.Box.Text.Trim()&&savedSsh.port.ToString()==PortInput.Box.Text.Trim()&&savedSsh.username==UserInput.Box.Text.Trim();
-                if(WebTunnelRemember.Checked&&WebTunnelPassword.Box.Text.Length==0&&(!same||savedSsh.webPort!=wp||String.IsNullOrEmpty(savedSsh.webSecret))||CloudTunnelRemember.Checked&&CloudTunnelPassword.Box.Text.Length==0&&(!same||savedSsh.cloudcliPort!=cp||String.IsNullOrEmpty(savedSsh.cloudcliSecret)))return Fail(ssh,"请填写自动登录的网页访问密码；更换服务器或端口时需要重新填写。");
+                if(CloudTunnelRemember.Checked&&CloudTunnelPassword.Box.Text.Length==0&&(!same||savedSsh.cloudcliPort!=cp||String.IsNullOrEmpty(savedSsh.cloudcliSecret)))return Fail(ssh,"请填写自动登录的网页访问密码；更换服务器或端口时需要重新填写。");
             }
             if(HasSsh){
                 string problem=SshLogin.Problem(HostInput.Box.Text.Trim(),PortInput.Box.Text.Trim(),UserInput.Box.Text.Trim(),MethodField.Value,UsesKey?KeyInput.Box.Text.Trim():"");
@@ -447,21 +499,28 @@ namespace CMCP {
         }
         // Encrypts what was typed. A saved secret is kept only for the same host, user and method,
         // so it can never be sent to a server the user just typed in.
-        internal SshLogin BuildSsh(string name){var l=BuildSshBase(name);if(l==null)return null;l.webTunnel=WebTunnel.Checked;l.cloudcliTunnel=CloudTunnel.Checked;l.webPort=Int32.Parse(WebPortInput.Box.Text);l.cloudcliPort=Int32.Parse(CloudPortInput.Box.Text);l.webAutoLogin=WebTunnelRemember.Checked;l.cloudcliAutoLogin=CloudTunnelRemember.Checked;
+        bool KeepToken(){
+            return savedSsh!=null&&!String.IsNullOrEmpty(savedSsh.tokenCipher)&&savedSsh.host==HostInput.Box.Text.Trim()
+                &&savedSsh.port.ToString()==PortInput.Box.Text.Trim()&&savedSsh.username==UserInput.Box.Text.Trim()
+                &&savedSsh.domain==Domain.Box.Text.Trim().ToLowerInvariant()&&savedSsh.zoneId==ZoneId.Box.Text.Trim().ToLowerInvariant()
+                &&savedSsh.accountId==AccountId.Box.Text.Trim().ToLowerInvariant();
+        }
+        internal SshLogin BuildSsh(string name){var l=BuildSshBase(name);if(l==null)return null;l.cloudcliTunnel=CloudTunnel.Checked;l.cloudcliPort=Int32.Parse(CloudPortInput.Box.Text);l.cloudcliAutoLogin=CloudTunnelRemember.Checked;
             bool same=savedSsh!=null&&savedSsh.host==l.host&&savedSsh.port==l.port&&savedSsh.username==l.username;
-            l.webSecret=!l.webAutoLogin?"":WebTunnelPassword.Box.Text.Length>0?CloudCliLogin.Protect(WebTunnelPassword.Box.Text):same&&savedSsh.webPort==l.webPort?savedSsh.webSecret:"";
             l.cloudcliSecret=!l.cloudcliAutoLogin?"":CloudTunnelPassword.Box.Text.Length>0?CloudCliLogin.Protect(CloudTunnelPassword.Box.Text):same&&savedSsh.cloudcliPort==l.cloudcliPort?savedSsh.cloudcliSecret:"";
             // The CloudCLI account belongs to this server only; an untouched switch keeps following the kind.
             l.cloudcliUser=same?savedSsh.cloudcliUser??"":"";
             l.sshAutoStart=same?savedSsh.sshAutoStart:null;
             l.dualConnection=HasCloud&&AutoChannel.Checked;
+            l.domain=Domain.Box.Text.Trim().ToLowerInvariant();l.zoneId=ZoneId.Box.Text.Trim().ToLowerInvariant();l.accountId=AccountId.Box.Text.Trim().ToLowerInvariant();
+            l.bindDomain=BindDomain.Checked;l.tokenCipher=Token.Box.TextLength>0?SshSecret.Protect(Token.Box.Text.Trim()):KeepToken()?savedSsh.tokenCipher:"";
             return l;}
         SshLogin BuildSshBase(string name){
             if(!HasSsh)return null;
             var login=new SshLogin{name=name,host=HostInput.Box.Text.Trim(),port=Int32.Parse(PortInput.Box.Text.Trim()),username=UserInput.Box.Text.Trim(),method=MethodField.Value,keyPath=UsesKey?KeyInput.Box.Text.Trim():""};
             string typed=SshSecretInput.Box.Text;
             login.secret=typed.Length>0?SshSecret.Protect(typed):SecretStillUsable?savedSsh.secret:"";
-            login.active=!HasWeb||preferSsh;
+            login.active=!HasCloud&&!CloudTunnel.Checked||preferSsh;
             return login;
         }
         internal CloudCliLogin BuildCloud(string name){

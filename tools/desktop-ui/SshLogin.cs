@@ -18,7 +18,7 @@ namespace CMCP {
     internal sealed class SshLogin {
         public string name="",host="",username="",method="password",keyPath="",secret="";
         public int port=22;
-        public bool webTunnel,cloudcliTunnel,webAutoLogin,cloudcliAutoLogin;
+        public bool webTunnel,cloudcliTunnel,webAutoLogin=false,cloudcliAutoLogin;
         public int webPort=3000,cloudcliPort=3001;
         public string webSecret="",cloudcliSecret="";
         public bool active;
@@ -26,7 +26,8 @@ namespace CMCP {
         // hands the SSH channel to it, and whether CMCP starts that channel by itself (null: by kind).
         public string cloudcliUser="";
         public bool? sshAutoStart;
-        public bool dualConnection;
+        public bool dualConnection,bindDomain;
+        public string domain="",zoneId="",accountId="",tokenCipher="";
         internal bool UsesKey{get{return method=="key";}}
         internal static bool ValidAccount(string value){return value!=null&&(value.Length==0||value!="root"&&Regex.IsMatch(value,@"\A[a-z_][a-z0-9_-]{0,31}\z"));}
         internal string Address{get{return username+"@"+host+":"+port;}}
@@ -77,7 +78,7 @@ namespace CMCP {
                     if(login==null||String.IsNullOrEmpty(login.name)||login.name.Length>512||!seen.Add(login.name)||login.secret==null||login.secret.Length>8192||login.keyPath==null)throw new InvalidDataException();
                     if(login.cloudcliUser==null)login.cloudcliUser="";
                     if(!SshLogin.ValidAccount(login.cloudcliUser))throw new InvalidDataException();
-                    if(login.webPort<1||login.webPort>65535||login.cloudcliPort<1||login.cloudcliPort>65535||login.webPort==login.cloudcliPort||login.webSecret==null||login.cloudcliSecret==null||login.webSecret.Length>16384||login.cloudcliSecret.Length>16384)throw new InvalidDataException();
+                    if(login.cloudcliPort<1||login.cloudcliPort>65535||login.cloudcliSecret==null||login.cloudcliSecret.Length>16384)throw new InvalidDataException();
                     if(SshLogin.Problem(login.host,Convert.ToString(login.port),login.username,login.method,login.keyPath).Length>0)throw new InvalidDataException();
                 }
                 return data;

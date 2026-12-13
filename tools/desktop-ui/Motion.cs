@@ -51,7 +51,12 @@ namespace CMCP {
                 try{owner.BeginInvoke(new Action(Deliver));}catch(InvalidOperationException){return;}
             }
         }
-        void Deliver(){Interlocked.Exchange(ref pending,0);if(!stopped)frame();}
+        void Deliver(){
+            // WinForms drains queued BeginInvoke callbacks before processing mouse-up.
+            // A slow paint must not enqueue its own successor while it is running.
+            try{if(!stopped)frame();}
+            finally{Interlocked.Exchange(ref pending,0);}
+        }
     }
 
     // Plays a transition from pictures of the old and new state, so its cost does not

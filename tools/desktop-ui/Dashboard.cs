@@ -43,7 +43,7 @@ namespace CMCP {
         readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         // The update button moved to About, so a new version is announced by a dot instead.
         readonly System.Windows.Forms.Timer updateCheck = new System.Windows.Forms.Timer{Interval=15000};
-        sealed class PendingAction { internal Process Process; internal InlineWorker Worker; internal readonly Stopwatch Elapsed=Stopwatch.StartNew(); internal long OutputDeadline=-1; internal string Name, Action, Label="", Icon="", Message="", Note="", SshFrom="", LoginMode="", Runtime=""; internal bool Superseded, Failed, Saved, DropSsh, DeleteSsh, HideAddress, StopConfirmed; internal SshLogin SshDraft; internal CloudCliLogin CloudDraft; }
+        sealed class PendingAction { internal Process Process; internal InlineWorker Worker; internal readonly Stopwatch Elapsed=Stopwatch.StartNew(); internal long OutputDeadline=-1; internal string Name, Action, Message="", Runtime=""; internal bool Superseded, Failed, DeleteSsh, StopConfirmed; }
         sealed class DeferredAction { internal string Name, Runtime, Action, InitialUrl; internal bool DeleteSsh; }
         internal TimeSpan StopActionTimeout=TimeSpan.FromSeconds(40);
         readonly Dictionary<string,string> progress=new Dictionary<string,string>();
@@ -73,6 +73,7 @@ namespace CMCP {
             if (kitOverride != null) kit = kitOverride;
             preview = demo;isolated=demo||stateOverride!=null; Preferences = demo ? new UiPreferences() : UiPreferences.Load(isolated?stateDirectory:PortableState.PreferencesPath);
             Ssh=demo?DemoSsh():SshStore.Load(stateDirectory);Cloud=demo?new CloudCliStore():CloudCliStore.Load(stateDirectory);
+            if(demo)foreach(var target in Demo().Targets)Cloud.Put(new CloudCliLogin{name=target.Name,url=target.Url});
             StartChannel=login=>!preview&&SshChannel.Start(kit,stateDirectory,login,Process.GetCurrentProcess().Id);
             StartSetup=(login,url)=>new CloudCliSetupRun(this,CloudCliSetupRun.Info(kit,stateDirectory,login,Process.GetCurrentProcess().Id,SshCommand.FindSsh(),Program.ExecutablePath,url));
             ExitBackend=isolated?(Func<bool>)(()=>true):(()=>BackendRestart.Run(kit,"manager-exit.ps1"));
@@ -101,8 +102,8 @@ namespace CMCP {
             updateCheck.Tick+=delegate{updateCheck.Interval=6*60*60*1000;updates.Check(false);};if(!isolated)updateCheck.Start();
             // Blender is off by default; once the window is on screen, offer it if Blender is installed.
             if(!isolated){bool offered=false;VisibleChanged+=delegate{if(Visible&&!offered){offered=true;BlenderOffer.Check(this,new CliToolBackend(kit,stateDirectory));}};}
-            list.SizeChanged+=delegate{Arrange();};timer.Interval=2000;timer.Tick+=delegate{if(!list.Gliding)RefreshState();};timer.Start();
-            Deactivate+=delegate{foreach(var card in Cards.Values)card.ClearPointer();};
+            list.SizeChanged+=delegate{Arrange();};timer.Interval=2000;timer.Tick+=delegate{if(!list.Gliding&&!list.Sorting)RefreshState();};timer.Start();
+            Deactivate+=delegate{list.EndSort(false);foreach(var card in Cards.Values)card.ClearPointer();};
             ResizeBegin+=delegate{list.Resizing=true;};ResizeEnd+=delegate{list.Resizing=false;Arrange();list.Refresh();};
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;if(Options.closeToTray&&!ExitPending)HideToTray();else ExitApplication();}};
             FormClosed+=delegate{timer.Stop();timer.Dispose();updateCheck.Stop();updateCheck.Dispose();updates.Dispose();foreach(var p in children)p.Process.Dispose();};RefreshState();ApplyTheme();EnsureTray();
@@ -288,12 +289,12 @@ namespace CMCP {
         void SavePreferences(){if(!preview)Preferences.Save(stateDirectory);}
         void Error(string text){notice=text;status.Text=L.Message(text);status.ForeColor=colors.Danger;}
         void OpenLocal(string path){try{if(!File.Exists(path)&&!Directory.Exists(path)){MessageBox.Show(this,L.Text("该位置尚不存在。首次连接后会生成日志。"),Text);return;}Process.Start(new ProcessStartInfo(path){UseShellExecute=true});}catch{Error("无法打开该位置，请检查文件是否存在。");}}
-        void Select(TargetCard card){selected=card.Target.Name;foreach(var other in Cards.Values){other.Selected=other==card;other.Apply(colors);}}
-        bool IsBusy(string name){return children.Any(p=>p.Name==name&&!p.Superseded)||deferred.Any(d=>d.Name==name);}
+        void Select(TargetCard card){selected=card.Target.Name;foreach(var other in Cards.Values){if(other.Selected==(other==card))continue;other.Selected=other==card;other.Apply(colors);}}
+        bool IsBusy(string name){return deployments.ContainsKey(name)||children.Any(p=>p.Name==name&&!p.Superseded)||deferred.Any(d=>d.Name==name);}
         void Launch(string action,TargetCard card,string initialUrl){
             if(ExitPending)return;
             // A device with only SSH has no connection in the backend at all.
-            if(card!=null&&card.Connection.Url.Length==0&&(action=="connect"||action=="open")){if(action=="connect"||action=="open")Error(card.TunnelActive?"还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。":card.CloudActive?"还没有填写 ClaudeWeb 地址，请编辑设备后再连接。":"还没有填写网页桌面地址，请编辑设备后再连接。");return;}
+            if(card!=null&&card.Connection.Url.Length==0&&(action=="connect"||action=="open")){if(action=="connect"||action=="open")Error(card.TunnelActive?"还没有配置此打开对象的 SSH 隧道，请编辑设备后再连接。":"还没有填写 ClaudeWeb 地址，请编辑设备后再连接。");return;}
             if(updates.Installing){Error("正在下载并校验更新…");return;}
             if(preview){if(card!=null&&(action=="connect"||action=="stop")){if(card.CloudActive&&card.CloudTarget==null)card.CloudTarget=card.Connection;var connection=card.Connection;connection.State=action=="connect"?"connected":"stopped";connection.Detail=LocalState.Detail(connection.State);card.RefreshTarget(card.Target);}return;}
             if(action!="add"&&card==null)return;
@@ -320,10 +321,81 @@ namespace CMCP {
         internal bool AutoChannel(SshLogin login){string kind;return login!=null&&(login.sshAutoStart.HasValue?login.sshAutoStart.Value:Kinds.TryGetValue(login.name,out kind)&&CloudCliKinds.UsesSshTools(kind));}
         internal int StartAutoChannels(){if(!preview)Kinds=CloudCliKinds.Load(stateDirectory);int started=0;foreach(var login in Ssh.logins.ToArray())if(Preferences.Get(login.name).loginMode=="ssh"&&AutoChannel(login)&&ReadSshState(stateDirectory,login.name)==""&&StartChannel(login))started++;return started;}
         // Over the saved SSH: check the VPS, ask once, add only what is missing, then offer to open CloudCLI.
+        readonly Dictionary<string,DeploymentWindow> deployments=new Dictionary<string,DeploymentWindow>();
+        async void DeployClaudeWeb(TargetCard card){
+            var name=card.Target.Name;
+            DeploymentWindow window;
+            if(deployments.TryGetValue(name,out window)){window.Show();window.Activate();return;}
+            if(IsBusy(name)||setups.ContainsKey(name))return;
+            var login=card.Ssh==null?null:card.Ssh.Copy();
+            if(!preview){
+                if(login==null){OpenEditor(name);if(Editor!=null)Editor.ShowSsh();return;}
+                if(new[]{card.CloudTarget,card.CloudTunnelTarget}.Any(t=>t!=null&&t.State!="stopped")){
+                    Error("请先停止此设备的 ClaudeWeb 连接，再搭建。");return;
+                }
+                string prompt="通过 SSH 搭建 ClaudeWeb 并保存登录密码？首次安装会更改系统设置，包括禁用 IPv6。\n"+login.Address+
+                    (login.bindDomain?"\nCloudflare · "+login.domain:"\n使用 SSH 隧道，不新建域名。");
+                if(MessageBox.Show(this,prompt,"ClaudeWeb",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK)return;
+            }
+            window=new DeploymentWindow(colors,card.Caption,preview);
+            deployments.Add(name,window);
+            window.Show(this);RefreshState();
+            try{
+                if(preview){
+                    foreach(var stage in new[]{"正在通过 SSH 连接 VPS","正在下载 ClaudeWeb 安装脚本","[01/15] 检查服务器环境","[02/15] 安装系统依赖","[03/15] 下载并校验 ClaudeWeb 安装包","[05/15] 安装 ClaudeWeb","[06/15] 安装 Claude Code CLI","[07/15] 安装浏览器","[13/15] 启动 ClaudeWeb 服务","[14/15] 检查并绑定 Cloudflare 域名","[15/15] 完成安装配置","正在检查服务状态和本机网页","正在保存登录信息"}){
+                        if(IsDisposed||window.IsDisposed)return;
+                        window.Report(stage);await Task.Delay(800);
+                    }
+                    window.Finish(true,"示例地址  https://demo.example.com\n正式搭建成功后，可在编辑设备中查看登录密码。本次预览未连接 VPS。",true);
+                    return;
+                }
+                IProgress<string> progressSink=new Progress<string>(window.Report);
+                var info=CloudCliSetupRun.Info(kit,stateDirectory,login,Process.GetCurrentProcess().Id,SshCommand.FindSsh(),Program.ExecutablePath,"",true);
+                var result=await Task.Run(()=>RunInstaller(info,login,progressSink));
+                if(IsDisposed)return;
+                if(result==null||!Object.Equals(LocalState.Get(result,"ok"),true)){
+                    window.Finish(false,result==null?"搭建未完成，请检查 SSH 和安装日志。":LocalState.Text(LocalState.Get(result,"message")));return;
+                }
+                var password=LocalState.Text(LocalState.Get(result,"password"));
+                var url=LocalState.Text(LocalState.Get(result,"url"));
+                var latest=SshStore.Load(stateDirectory).Get(name);
+                if(latest==null||latest.Address!=login.Address||String.IsNullOrEmpty(password)||password.Length>256||
+                   url.Length>0&&!CloudCliLogin.ValidUrl(url))throw new InvalidDataException();
+                latest.cloudcliSecret=CloudCliLogin.Protect(password);latest.cloudcliAutoLogin=true;
+                latest.cloudcliTunnel=true;latest.cloudcliPort=3001;latest.webTunnel=false;
+                latest.cloudcliUser=login.username=="root"?"claudeweb":"";latest.sshAutoStart=false;
+                Ssh.Put(latest);SaveSsh();
+                if(url.Length>0)SaveCloud(new CloudCliLogin{url=url,autoLogin=true,secret=latest.cloudcliSecret},name);
+                var pref=Preferences.Get(name);
+                Preferences.Set(name,pref.label,pref.icon,targets,pref.note,pref.hideAddress);
+                pref=Preferences.Get(name);pref.loginMode="cloudcli";pref.cloudcliRoute=url.Length>0?"url":"ssh";
+                SavePreferences();card.UpdatePreference(pref);
+                window.Finish(true,(url.Length>0?url:"SSH 隧道 · 127.0.0.1:3001")+"\n登录密码已加密保存，请在「编辑设备 → "+(url.Length>0?"网址登录":"SSH 登录")+"」中点击「查看」。");
+            }catch{if(!IsDisposed)window.Finish(false,"未能完成搭建或保存配置。请检查 SSH 和本地凭据，可重试搭建。");}
+            finally{deployments.Remove(name);if(!IsDisposed)RefreshState();}
+        }
+        static IDictionary<string,object> RunInstaller(ProcessStartInfo info,SshLogin login,IProgress<string> progressSink){
+            object binding=login.bindDomain?(object)new{login.domain,login.zoneId,login.accountId,token=SshSecret.Unprotect(login.tokenCipher)}:null;
+            var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+            var bytes=System.Text.Encoding.UTF8.GetBytes(json.Serialize(new{login.host,login.port,login.username,binding}));
+            using(var child=Process.Start(info)){
+                child.BeginErrorReadLine();
+                try{child.StandardInput.BaseStream.Write(bytes,0,bytes.Length);}
+                finally{Array.Clear(bytes,0,bytes.Length);child.StandardInput.Close();}
+                IDictionary<string,object> result=null;
+                string line;
+                while((line=child.StandardOutput.ReadLine())!=null){
+                    var item=LocalState.Obj(json.DeserializeObject(line));
+                    if(item.ContainsKey("progress"))progressSink.Report(LocalState.Text(item["progress"]));
+                    else result=item;
+                }
+                child.WaitForExit();return child.ExitCode==0?result:null;
+            }
+        }
         internal void SetupCloudCli(TargetCard card){
             Select(card);string name=card.Target.Name;
             if(card.Ssh==null){Error(card.CloudKind==CloudCliKinds.ClaudeWeb?"ClaudeWeb 独立版需要 SSH 信息：本机工具经此设备的 SSH 后台通道连接，请在“SSH 登录”中填写。":"自行安装的 CloudCLI 需要 SSH 信息：本机工具经此设备的 SSH 后台通道连接，请在“SSH 登录”中填写。");OpenEditor(name);if(Editor!=null)Editor.ShowSsh();return;}
-            if(setups.ContainsKey(name)||preview&&StartSetup==null)return;
+            if(deployments.ContainsKey(name)||setups.ContainsKey(name)||preview&&StartSetup==null)return;
             CloudCliSetupRun run;try{run=StartSetup(card.Ssh,card.Cloud==null?"":card.Cloud.url);}catch{Error("无法启动初始化，请确认便携包完整。");return;}
             setups[name]=run;card.SetupRunning=true;card.SetExpanded(true,false);progress[card.ConnectionName]="正在通过 SSH 检查 VPS（只读）…";RefreshState();
             bool finished=false;
@@ -354,7 +426,6 @@ namespace CMCP {
             string user=LocalState.Text(LocalState.Get(save,"cloudcliUser"));int port=Convert.ToInt32(LocalState.Get(save,"cloudcliPort"));bool tunnel=Object.Equals(LocalState.Get(save,"cloudcliTunnel"),true);
             if(!SshLogin.ValidAccount(user)||port<1||port>65535)throw new InvalidDataException();
             var next=login.Copy();next.cloudcliUser=user;next.cloudcliPort=port;next.cloudcliTunnel=tunnel;next.sshAutoStart=Object.Equals(LocalState.Get(save,"sshAutoStart"),true);
-            object web=LocalState.Get(save,"webPort");if(web!=null)next.webPort=Convert.ToInt32(web);if(next.webPort==next.cloudcliPort)throw new InvalidDataException();
             Ssh.Put(next);try{SaveSsh();}catch{Ssh.Put(login);throw;}
             TargetCard card;if(tunnel&&Cloud.Get(name)==null&&Cards.TryGetValue(name,out card)){var p=Preferences.Get(name);p.loginMode="cloudcli";p.cloudcliRoute="ssh";Preferences.Set(name,p.label,p.icon,targets,p.note);Preferences.Get(name).loginMode="cloudcli";Preferences.Get(name).cloudcliRoute="ssh";try{SavePreferences();}catch{}card.Ssh=next;card.UpdatePreference(Preferences.Get(name));}
         }
@@ -414,53 +485,21 @@ namespace CMCP {
             Mark("editor-save begin");
             if(Editor==null)return;
             var editor=Editor;
-            if(editor.IsNew){if(editor.HasWeb)SaveConnection(editor,null);else SaveSshOnly(editor,null);return;}
+            if(editor.IsNew){SaveDevice(editor,null);return;}
             TargetCard card;if(!Cards.TryGetValue(editor.TargetName,out card)){editor.ShowError("所选设备已不存在，请返回列表。");return;}
             if(card.CloudTarget!=null&&card.CloudTarget.State!="stopped"&&(editor.CloudPasswordInput.Box.Text.Length>0||editor.HasCloud!=(card.Cloud!=null)||card.Cloud!=null&&(editor.CloudUrlInput.Box.Text.Trim().TrimEnd('/')!=card.Cloud.url.TrimEnd('/')||editor.CloudRemember.Checked!=card.Cloud.autoLogin))){editor.ShowError("请先停止 ClaudeWeb 连接，再修改地址、密码或自动登录。");return;}
             if(IsBusy(card.Target.Name)){editor.ShowError("此设备正在处理操作，请完成后重试。");return;}
             var proposed=editor.BuildSsh(card.Target.Name);if((card.WebTunnelTarget!=null&&card.WebTunnelTarget.State!="stopped"||card.CloudTunnelTarget!=null&&card.CloudTunnelTarget.State!="stopped")&&new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(proposed)!=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(card.Ssh)){editor.ShowError("请先停止此设备的 SSH 隧道，再修改连接信息。");return;}
-            bool hadWeb=card.Target.Url.Length>0;
-            if(!hadWeb){if(editor.HasWeb)SaveConnection(editor,card);else SaveSshOnly(editor,card);return;}
-            if(!editor.HasWeb){
-                if(card.Target.State!="stopped"){editor.ShowError("请先停止此连接，再删除网页桌面登录。");return;}
-                // The address leaves the backend; the same card goes on as an SSH-only device.
-                if(!SaveSshOnly(editor,card))return;
-                if(preview){card.Target.Url="";card.Target.Mode="SSH";RefreshState();}else Launch("remove",card,"");
-                return;
-            }
-            bool changed=!String.Equals(editor.Url.TrimEnd('/'),card.Target.Url,StringComparison.OrdinalIgnoreCase);
-            bool authChanged=editor.AutoLogin!=card.Target.AutoLogin;
-            if((changed||editor.Password.Length>0||authChanged)&&card.Target.State!="stopped"){editor.ShowError("请先停止此连接，再修改地址、密码或自动登录；备注和图标可随时修改。");return;}
-            if(changed&&targets.Any(t=>t.Name!=card.Target.Name&&String.Equals(t.Url,editor.Url.TrimEnd('/'),StringComparison.OrdinalIgnoreCase))){editor.ShowError("该地址已经添加，未覆盖其他设备。");return;}
-            if(changed||editor.Password.Length>0||authChanged){SaveConnection(editor,card);return;}
-            try{
-                string name=card.Target.Name,url=editor.Url;
-                SaveCloud(editor.BuildCloud(name),name);
-                var login=editor.BuildSsh(name);if(login!=null){Ssh.Put(login);SaveSsh();}else if(Ssh.Remove(name))SaveSsh();card.Ssh=login;
-                Preferences.Set(name,editor.DisplayName,editor.IconData,targets,editor.Note,editor.HideAddress.Checked);SavePreferences();Mark("editor-save preferences saved");card.UpdatePreference(Preferences.Get(name));Mark("editor-save card presentation updated");
-                CloseEditor();Mark("editor-save returned to list");if(changed)Launch("edit",Cards[name],url);RefreshState();Mark("editor-save complete");
-            }catch{if(Editor!=null)Editor.ShowError("无法保存界面偏好，未更改连接信息。");else Error("无法保存界面偏好，未更改连接信息。");}
+            SaveDevice(editor,card);
         }
-        void SaveConnection(TargetEditorPage editor,TargetCard card){
-            if(preview){editor.ShowError("此预览不会访问网络或保存连接；请使用主程序添加。");return;}
-            if(children.Any(p=>p.Action=="add"||p.Action=="edit")){editor.ShowError("正在校验另一项保存，请稍后重试。");return;}
-            try{
-                // A device that had only SSH gets its first address, so the backend sees a new target.
-                bool add=card==null||card.Target.Url.Length==0;
-                var draft=editor.BuildSsh("");
-                var worker=new InlineWorker(kit,add?"add":"edit",card==null?"":editor.TargetName,editor.Url,editor.Password,editor.AutoLogin);
-                children.Add(new PendingAction{Worker=worker,Process=worker.Process,Name=editor.TargetName,Action=add?"add":"edit",Label=editor.DisplayName,Icon=editor.IconData,Note=editor.Note,HideAddress=editor.HideAddress.Checked,SshDraft=draft,CloudDraft=editor.BuildCloud(""),DropSsh=draft==null,LoginMode=card==null?"":card.Preference.loginMode,SshFrom=card!=null&&add?card.Target.Name:""});
-                editor.PasswordInput.Box.Clear();editor.CloudPasswordInput.Box.Clear();editor.SetBusy(true);editor.ShowError("正在校验地址和登录协议…");
-            }catch{editor.ShowError("无法启动校验，请确认便携包完整。");}
-        }
-        bool SaveSshOnly(TargetEditorPage editor,TargetCard card){
+        bool SaveDevice(TargetEditorPage editor,TargetCard card){
             if(card==null&&targets.Count>=100){editor.ShowError("最多保存 100 台设备。");return false;}
             string name=card!=null?card.Target.Name:"ssh-"+Guid.NewGuid().ToString("N").Substring(0,12);
             try{
                 var login=editor.BuildSsh(name);
                 SaveCloud(editor.BuildCloud(name),name);
-                if(login!=null){Ssh.Put(login);SaveSsh();}
-                Preferences.Set(name,editor.DisplayName,editor.IconData,WithSshOnly(targets),editor.Note,editor.HideAddress.Checked);if(card==null){var first=Preferences.Get(name);if(editor.HasCloud)first.loginMode="cloudcli";else if(editor.WebTunnel.Checked){first.loginMode="web";first.webRoute="ssh";}else if(editor.CloudTunnel.Checked){first.loginMode="cloudcli";first.cloudcliRoute="ssh";}}SavePreferences();
+                if(login!=null){Ssh.Put(login);SaveSsh();}else if(Ssh.Remove(name))SaveSsh();
+                Preferences.Set(name,editor.DisplayName,editor.IconData,WithSshOnly(targets),editor.Note,editor.HideAddress.Checked);if(card==null||login==null){var first=Preferences.Get(name);first.loginMode=editor.HasCloud||editor.CloudTunnel.Checked?"cloudcli":"ssh";first.cloudcliRoute=editor.HasCloud?"url":"ssh";}SavePreferences();
                 if(card!=null){card.Ssh=login;card.UpdatePreference(Preferences.Get(name));}
             }catch{editor.ShowError("无法保存 SSH 信息，未更改其他内容。");return false;}
             if(card==null)revealDevice=name;
@@ -475,19 +514,10 @@ namespace CMCP {
         static Target SshOnlyTarget(string name){return new Target{Name=name,Url="",Mode="SSH",State="stopped",Detail=""};}
         // The backend never hears of these devices; only this window lists them.
         List<Target> WithSshOnly(IEnumerable<Target> known){
-            var merged=known.Where(t=>!t.Name.StartsWith("cloudcli:",StringComparison.Ordinal)&&!t.Name.StartsWith("tunnel:",StringComparison.Ordinal)).ToList();
+            var merged=preview?known.Where(t=>!t.Name.StartsWith("cloudcli:",StringComparison.Ordinal)&&!t.Name.StartsWith("tunnel:",StringComparison.Ordinal)).ToList():new List<Target>();
             foreach(var login in Cloud.logins)if(!merged.Any(t=>t.Name==login.name))merged.Add(SshOnlyTarget(login.name));
             foreach(var login in Ssh.logins)if(!merged.Any(t=>t.Name==login.name)&&!children.Any(p=>p.DeleteSsh&&p.Name==login.name))merged.Add(SshOnlyTarget(login.name));
             return merged;
-        }
-        void ApplySshAfterSave(PendingAction pending,string name){
-            try{
-                SaveCloud(pending.CloudDraft,name);if(pending.SshFrom.Length>0&&pending.SshFrom!=name&&Cloud.Remove(pending.SshFrom)&&!preview)Cloud.Save(stateDirectory);
-                bool changed=false;
-                if(pending.SshFrom.Length>0&&pending.SshFrom!=name)changed|=Ssh.Remove(pending.SshFrom);
-                if(pending.DropSsh)changed|=Ssh.Remove(name);else if(pending.SshDraft!=null){pending.SshDraft.name=name;Ssh.Put(pending.SshDraft);changed=true;}
-                if(changed)SaveSsh();
-            }catch{Error("地址已保存，但 SSH 信息保存失败，请稍后编辑。");}
         }
         void ChooseApp(TargetCard card,string mode){
             Select(card);var p=card.Preference;var before=Preferences.cards.ToList();
@@ -502,16 +532,16 @@ namespace CMCP {
         }
         void ChooseRoute(TargetCard card,string route){
             if(route!="url"&&route!="ssh"||card.SshActive&&route=="ssh")return;Select(card);var p=card.Preference;var before=Preferences.cards.ToList();
-            bool terminal=card.SshActive,cloud=card.CloudActive||(terminal&&card.Target.Url.Length==0&&card.Cloud!=null);string previous=cloud?p.cloudcliRoute:p.webRoute,mode=p.loginMode;
+            string previous=p.cloudcliRoute,mode=p.loginMode;
             try{TurnPart(card,route=="ssh"?1:-1,delegate{
                 Preferences.cards=Preferences.Sort(targets).Select(t=>Preferences.Get(t.Name)).ToList();
                 Preferences.Set(p.name,p.label,p.icon,targets,p.note,p.hideAddress);var next=Preferences.Get(p.name);
-                if(terminal)next.loginMode=cloud?"cloudcli":"web";if(cloud)next.cloudcliRoute=route;else next.webRoute=route;
+                next.loginMode="cloudcli";next.cloudcliRoute=route;
                 SavePreferences();card.UpdatePreference(next);
-            });}catch{p.loginMode=mode;if(cloud)p.cloudcliRoute=previous;else p.webRoute=previous;Preferences.cards=before;card.UpdatePreference(p);Error("无法保存连接方式，请重试。");}SyncTray();
+            });}catch{p.loginMode=mode;p.cloudcliRoute=previous;Preferences.cards=before;card.UpdatePreference(p);Error("无法保存连接方式，请重试。");}SyncTray();
         }
         internal void SwitchLogin(TargetCard card){
-            ChooseApp(card,card.CloudActive?"ssh":card.SshActive?"web":"cloudcli");
+            ChooseApp(card,card.CloudActive?"ssh":"cloudcli");
         }
         internal void OpenTerminal(TargetCard card){
             Select(card);var login=card.Ssh;if(login==null){Error("还没有填写 SSH 信息，请编辑设备后再连接。");return;}
@@ -539,18 +569,7 @@ namespace CMCP {
                     string kind=LocalState.Text(LocalState.Get(data,"kind")),message=LocalState.Text(LocalState.Get(data,"message"));
                     pending.Message=message;pending.Failed|=kind=="error";
                     if(pending.Action=="stop"&&kind=="complete")pending.StopConfirmed=true;
-                    if(pending.Action=="add"||pending.Action=="edit"){
-                        if(Editor!=null&&Editor.TargetName==pending.Name)Editor.ShowError(message);
-                        if(kind=="saved"){
-                            string name=LocalState.Text(LocalState.Get(data,"name"));
-                            var saved=LocalState.Load(stateDirectory).Targets;
-                            if(!saved.Any(t=>t.Name==name)){pending.Failed=true;continue;}
-                            ApplySshAfterSave(pending,name);Preferences.Set(name,pending.Label,pending.Icon,WithSshOnly(saved),pending.Note,pending.HideAddress);Preferences.Get(name).loginMode=pending.LoginMode;
-                            if(pending.Action=="add"&&pending.SshFrom.Length==0)revealDevice=name;
-                            try{SavePreferences();pending.Saved=true;TargetCard card;if(Cards.TryGetValue(name,out card)){card.Ssh=Ssh.Get(name);card.UpdatePreference(Preferences.Get(name));}}
-                            catch{Error("地址已保存，但备注或图标保存失败，请稍后编辑。");pending.Saved=true;}
-                        }
-                    }else progress[pending.Runtime.Length>0?pending.Runtime:pending.Name]=message;
+                    progress[pending.Runtime.Length>0?pending.Runtime:pending.Name]=message;
                 }
                 if(!exited&&pending.Action=="stop"&&pending.Elapsed.Elapsed>=StopActionTimeout){
                     // Only our observer is terminated. The persisted per-device switch
@@ -563,10 +582,7 @@ namespace CMCP {
                 try{if(!exited)continue;
                     if(pending.Action=="remove"&&pending.DeleteSsh&&pending.Process.ExitCode==0&&Ssh.Remove(pending.Name))try{SaveSsh();}catch{}
                     if(!pending.Superseded){
-                        if(pending.Action=="add"||pending.Action=="edit"){
-                            if(pending.Saved){if(Editor!=null)Editor.SetBusy(false);CloseEditor();}
-                            else if(Editor!=null){Editor.SetBusy(false);Editor.ShowError(pending.Message.Length>0?pending.Message:"保存未完成，请检查本机日志。");}
-                        }else if(pending.Process.ExitCode!=0&&!pending.Failed&&pending.Message.Length==0)progress[pending.Runtime.Length>0?pending.Runtime:pending.Name]="操作未完成，请查看本机日志；其他连接不受影响。";
+                        if(pending.Process.ExitCode!=0&&!pending.Failed&&pending.Message.Length==0)progress[pending.Runtime.Length>0?pending.Runtime:pending.Name]="操作未完成，请查看本机日志；其他连接不受影响。";
                         else if(pending.Action=="stop"&&pending.Process.ExitCode==0)progress[pending.Runtime.Length>0?pending.Runtime:pending.Name]=pending.StopConfirmed&&pending.Message.Length>0?pending.Message:"此台连接已停止。";
                         else if(pending.Action=="open"&&pending.Process.ExitCode==0)progress[pending.Runtime.Length>0?pending.Runtime:pending.Name]="已打开此台云电脑。";
                         else if(pending.Action=="connect"&&pending.Process.ExitCode==0&&!pending.Failed)progress.Remove(pending.Runtime.Length>0?pending.Runtime:pending.Name);
@@ -575,12 +591,12 @@ namespace CMCP {
                 pending.Process.Dispose();children.Remove(pending);
             }
         }
-        void DeleteCard(TargetCard card){Select(card);if(preview){Ssh.Remove(card.Target.Name);targets.Remove(card.Target);Cards.Remove(card.Target.Name);list.Controls.Remove(card);card.Dispose();Arrange();return;}if(MessageBox.Show(this,(L.Language=="en"?"Remove this device and stop its connection?\r\n":"删除这台设备的本地配置并停止它的连接？\r\n")+(card.Target.Url.Length>0?card.Target.Url:card.Ssh!=null?card.Ssh.Address:"")+(L.Language=="en"?"\r\nVPS and local files are preserved. Other connections remain unchanged.":"\r\n不会删除 VPS 或本机文件，其他连接保持不变。"),L.Text("删除设备"),MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK){
+        void DeleteCard(TargetCard card){if(deployments.ContainsKey(card.Target.Name))return;Select(card);if(preview){Ssh.Remove(card.Target.Name);targets.Remove(card.Target);Cards.Remove(card.Target.Name);list.Controls.Remove(card);card.Dispose();Arrange();return;}if(MessageBox.Show(this,(L.Language=="en"?"Remove this device and stop its connection?\r\n":"删除这台设备的本地配置并停止它的连接？\r\n")+(card.Target.Url.Length>0?card.Target.Url:card.Ssh!=null?card.Ssh.Address:"")+(L.Language=="en"?"\r\nVPS and local files are preserved. Other connections remain unchanged.":"\r\n不会删除 VPS 或本机文件，其他连接保持不变。"),L.Text("删除设备"),MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK){
             try{SaveCloud(null,card.Target.Name);}catch{Error("无法删除 ClaudeWeb 配置，请重试。");return;}
             if(card.Target.Url.Length==0){Ssh.Remove(card.Target.Name);try{SaveSsh();}catch{Error("无法保存 SSH 信息，未更改其他内容。");}targets.Remove(card.Target);RefreshState();return;}
             Launch("remove",card,"");foreach(var pending in children.Where(p=>p.Name==card.Target.Name&&p.Action=="remove"))pending.DeleteSsh=true;foreach(var pending in deferred.Where(d=>d.Name==card.Target.Name&&d.Action=="remove"))pending.DeleteSsh=true;}}
         void CopyCard(TargetCard card){if(card.SshActive?card.Ssh==null:card.Connection.Url.Length==0)return;try{Clipboard.SetText(card.Address);notice="地址已复制（不包含登录凭据）";status.Text=L.Text(notice);}catch{Error("剪贴板暂时不可用，请稍后重试。");}}
-        TargetCard CreateCard(Target target){var card=new TargetCard(target,Preferences.Get(target.Name)){Margin=new Padding(0,0,0,Palette.Gap),Font=Font};card.SelectedCard+=Select;card.SwitchRequested+=SwitchLogin;card.AppChosen+=ChooseApp;card.RouteChosen+=ChooseRoute;card.ConnectRequested+=ConnectCard;card.StopRequested+=StopCard;card.EditRequested+=EditCard;card.DeleteRequested+=DeleteCard;card.CopyRequested+=CopyCard;card.OpenRequested+=delegate(TargetCard c){Select(c);if(c.SshActive)OpenTerminal(c);else Launch("open",c,"");};card.LogsRequested+=delegate{if(!preview)OpenLocal(stateDirectory);};card.SetupRequested+=SetupCloudCli;card.MoveRequested+=MoveByKeyboard;card.AnimateExpansion=AnimateExpansion;card.SizeChanged+=delegate{Arrange();};
+        TargetCard CreateCard(Target target){var card=new TargetCard(target,Preferences.Get(target.Name)){Margin=new Padding(0,0,0,Palette.Gap),Font=Font};card.SelectedCard+=Select;card.SwitchRequested+=SwitchLogin;card.AppChosen+=ChooseApp;card.RouteChosen+=ChooseRoute;card.ConnectRequested+=ConnectCard;card.StopRequested+=StopCard;card.EditRequested+=EditCard;card.DeleteRequested+=DeleteCard;card.CopyRequested+=CopyCard;card.OpenRequested+=delegate(TargetCard c){Select(c);if(c.SshActive)OpenTerminal(c);else Launch("open",c,"");};card.LogsRequested+=delegate{if(!preview)OpenLocal(stateDirectory);};card.SetupRequested+=SetupCloudCli;card.DeployRequested+=DeployClaudeWeb;card.MoveRequested+=MoveByKeyboard;card.AnimateExpansion=AnimateExpansion;card.SizeChanged+=delegate{Arrange();};
             card.DragEnter+=delegate(object sender,DragEventArgs e){e.Effect=CanDrop(e)?DragDropEffects.Move:DragDropEffects.None;};card.DragOver+=delegate(object sender,DragEventArgs e){e.Effect=CanDrop(e)?DragDropEffects.Move:DragDropEffects.None;};card.DragDrop+=delegate(object sender,DragEventArgs e){if(CanDrop(e))DropMove((string)e.Data.GetData(typeof(string)),card.Target.Name,card.PointToClient(new Point(e.X,e.Y)).Y>card.Height/2);};return card;}
         bool CanDrop(DragEventArgs e){return e.Data.GetDataPresent(typeof(string))&&Cards.ContainsKey((string)e.Data.GetData(typeof(string)));}
         internal void MoveCard(string from,string before){try{Preferences.Move(from,before,targets);SavePreferences();Arrange(true);}catch{Error("排序未能保存，请检查界面偏好文件。");}}
@@ -598,8 +614,17 @@ namespace CMCP {
             if(!targets.Any(t=>t.Name==selected))selected=targets.Count>0?targets[0].Name:"";
             foreach(var target in targets){TargetCard card;if(!Cards.TryGetValue(target.Name,out card)){card=CreateCard(target);Cards.Add(target.Name,card);list.Controls.Add(card);}
                 card.WebTunnelTarget=snapshot.Targets.FirstOrDefault(t=>t.Name=="tunnel:web:"+target.Name);card.CloudTunnelTarget=snapshot.Targets.FirstOrDefault(t=>t.Name=="tunnel:cloudcli:"+target.Name);
-                card.Ssh=Ssh.Get(target.Name);card.Cloud=Cloud.Get(target.Name);card.CloudTarget=snapshot.Targets.FirstOrDefault(t=>t.Name=="cloudcli:"+target.Name);
-                string cloudKind;card.CloudKind=Kinds.TryGetValue(target.Name,out cloudKind)?cloudKind:"";card.SetupRunning=setups.ContainsKey(target.Name);
+                card.Ssh=Ssh.Get(target.Name);card.Cloud=Cloud.Get(target.Name);
+                if(preview&&card.Cloud!=null){
+                    target.Url=card.Cloud.url;
+                    if(card.Preference.loginMode=="")card.Preference.loginMode="cloudcli";
+                }
+                if(!preview&&(card.Preference.loginMode!="cloudcli"&&card.Preference.loginMode!="ssh"||card.Preference.loginMode=="ssh"&&card.Ssh==null)){
+                    card.Preference.loginMode=card.Cloud!=null||card.Ssh!=null&&card.Ssh.cloudcliTunnel?"cloudcli":"ssh";
+                    if(card.Cloud==null&&card.Ssh!=null)card.Preference.cloudcliRoute="ssh";
+                }
+                card.CloudTarget=preview&&card.Cloud!=null?target:snapshot.Targets.FirstOrDefault(t=>t.Name=="cloudcli:"+target.Name);
+                string cloudKind;card.CloudKind=Kinds.TryGetValue(target.Name,out cloudKind)?cloudKind:"";card.SetupRunning=setups.ContainsKey(target.Name);card.Deploying=deployments.ContainsKey(target.Name);
                 string channel=card.Ssh==null?"":preview&&ReadSshState==SshWorkers.State?"":ReadSshState(stateDirectory,target.Name);if(channel!=null)card.SshState=channel;
                 if(card.SshState.Length==0)sshStopping.Remove(target.Name);card.SshStopping=sshStopping.Contains(target.Name);
                 card.BusyConnect=children.Any(p=>p.Name==target.Name&&(p.Runtime==""||p.Runtime==card.ConnectionName)&&p.Action=="connect"&&!p.Superseded)||deferred.Any(d=>d.Name==target.Name&&(d.Runtime==""||d.Runtime==card.ConnectionName)&&d.Action=="connect");card.BusyStop=children.Any(p=>p.Name==target.Name&&(p.Runtime==""||p.Runtime==card.ConnectionName||p.Action=="remove")&&(p.Action=="stop"||p.Action=="remove"))||deferred.Any(d=>d.Name==target.Name&&(d.Runtime==""||d.Runtime==card.ConnectionName||d.Action=="remove")&&(d.Action=="stop"||d.Action=="remove"));
@@ -626,6 +651,10 @@ namespace CMCP {
         internal bool TestIndependentButtons(){if(Cards.Count!=2)return false;var cards=Cards.Values.ToArray();var process=Process.GetCurrentProcess();var pending=new PendingAction{Process=process,Name=cards[0].Target.Name,Action="connect"};try{children.Add(pending);RefreshState();return cards[0].BusyConnect&&cards[0].Details.Stop.Enabled&&!cards[0].Edit.Enabled&&!cards[1].BusyConnect&&cards[1].Edit.Enabled&&cards[1].Details.Open.Enabled;}finally{children.Remove(pending);process.Dispose();RefreshState();}}
         internal bool LayoutFits(){return (Editor==null||Editor.LayoutFits)&&Cards.Values.All(c=>c.Right<=list.ClientSize.Width&&c.Connect.Left>=40&&c.Delete.Right<c.Width&&c.Details.Open.Right<c.Details.Width&&c.Details.Logs.Right<c.Details.Width)&&toolbar.Add.Right<=toolbar.ClientSize.Width&&toolbar.Add.Left>toolbar.Settings.Right;}
         internal int ScrollOffset { get { return list.ScrollOffset; } set { list.ScrollOffset=value; } }
-        internal static Snapshot Demo(){var s=new Snapshot{Running=true};s.Targets.Add(new Target{Name="preview-a",Url="https://desktop1.example.com",Mode="网页桌面登录",State="connected",DesktopClient=true,CliClient=false,Detail=LocalState.Detail("connected")});s.Targets.Add(new Target{Name="preview-b",Url="https://desktop2.example.com",Mode="网页桌面登录",State="stopped",Detail=LocalState.Detail("stopped")});return s;}
+        internal static Snapshot Demo(){var s=new Snapshot{Running=true};s.Targets.Add(new Target{Name="preview-a",Url="https://desktop1.example.com",Mode="ClaudeWeb 登录",State="connected",DesktopClient=true,CliClient=false,Detail=LocalState.Detail("connected")});s.Targets.Add(new Target{Name="preview-b",Url="https://desktop2.example.com",Mode="ClaudeWeb 登录",State="stopped",Detail=LocalState.Detail("stopped")});
+#if CMCP_PREVIEW
+            for(int i=3;i<=16;i++)s.Targets.Add(new Target{Name="preview-"+i,Url="https://desktop"+i+".example.com",Mode="ClaudeWeb 登录",State="stopped",Detail=LocalState.Detail("stopped")});
+#endif
+            return s;}
     }
 }

@@ -13,7 +13,7 @@ import {VARIABLE,answerPrompt,classify,commandScript,detectTerminals,dialog,open
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 function fixture(t){const directory=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'cmcp-ssh-')));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));const values=new Map();const secrets=async(op,id,password)=>{if(op==='set')values.set(id,password);if(op==='delete')values.delete(id);if(op==='get'){if(!values.has(id))throw Error('missing');return values.get(id);}};return {directory,secrets,values};}
-const web=(url='https://first.invalid')=>({url,label:'Web',password:'',autoLogin:false,icon:''});
+const web=(url='https://first.invalid')=>({cloudcli:url?{url,password:'',autoLogin:false}:null,label:'Web',icon:''});
 const ssh=(extra={})=>({host:'203.0.113.24',port:'2222',username:'root',method:'password',keyPath:'',secret:'',...extra});
 const sshInput=(extra={},sshExtra={})=>({...web(''),label:'VPS',ssh:ssh(sshExtra),...extra});
 const run=(file,args,options)=>new Promise(resolve=>execFile(file,args,{timeout:30000,...options},(error,stdout,stderr)=>resolve({code:error?error.code:0,stdout,stderr})));
@@ -44,7 +44,7 @@ test('legacy devices show addresses by default and invalid display options leave
   const f=fixture(t),state=new ManagerState(f.directory,f.secrets);
   const id=await state.save(web(),async()=>true);
   assert.equal(state.view().targets[0].hideAddress,false);
-  const file=path.join(f.directory,'targets.json'),before=fs.readFileSync(file,'utf8');
+  const file=path.join(f.directory,'cloudcli-logins.json'),before=fs.readFileSync(file,'utf8');
   await assert.rejects(state.save({...web(),id,hideAddress:'yes'},async()=>true),/显示设置无效/);
   assert.equal(fs.readFileSync(file,'utf8'),before);
 });
@@ -151,7 +151,7 @@ test('real OpenSSH takes the passphrase from the helper',{skip:!fs.existsSync('/
 test('a device can have SSH only, and it never reaches the connection list or targets.json',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets);
   const id=await s.save(sshInput({},{secret:'TESTONLY'}),()=>assert.fail('SSH must not probe a web address'));
-  assert.equal(s.targets.length,0);assert.deepEqual(s.linkTargets(),[]);assert.ok(!fs.existsSync(path.join(f.directory,'targets.json')));
+  assert.equal(s.cloudcli.logins.length,0);assert.deepEqual(s.linkTargets(),[]);assert.ok(!fs.existsSync(path.join(f.directory,'targets.json')));
   const device=s.view().targets[0];
   assert.equal(device.id,id);assert.equal(device.url,'');assert.equal(device.label,'VPS');assert.equal(device.ssh.active,true);assert.equal(device.ssh.hasSecret,true);assert.equal(device.ssh.address,'root@203.0.113.24:2222');
   const text=fs.readFileSync(path.join(f.directory,'ssh-logins.json'),'utf8');assert.ok(!text.includes('TESTONLY'));assert.ok(!JSON.stringify(s.view()).includes('TESTONLY'));assert.equal([...f.values.values()][0],'TESTONLY');
@@ -180,22 +180,22 @@ test('a saved secret is kept only for the same server, user and method',async t=
 test('web and SSH live side by side; switching and SSH edits leave a running connection alone',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets),id=await s.save(web(),async()=>true);
   assert.equal(s.view().targets[0].ssh,null);s.setLogin(id,true);assert.equal(s.view().targets[0].loginMode,'ssh');s.setLogin(id,false);
-  s.setEnabled(id,true);const revision=s.controlMap().get(id).revision;
+  s.setEnabled(id,true);const revision=s.controlMap().get('cloudcli:'+id).revision;
   await s.save({...web(),id,ssh:ssh(),preferSsh:false},()=>assert.fail('SSH edits must not probe the address'));
-  let device=s.view({[id]:{state:'connected',message:'ok'}}).targets[0];
-  assert.equal(device.ssh.active,false);assert.equal(device.state,'connected');
-  s.setLogin(id,true);device=s.view({[id]:{state:'connected',message:'ok'}}).targets[0];
-  assert.equal(device.ssh.active,true);assert.equal(device.state,'connected');assert.equal(s.controlMap().get(id).revision,revision);assert.equal(s.linkTargets().length,1);
+  let device=s.view({['cloudcli:'+id]:{state:'connected',message:'ok'}}).targets[0];
+  assert.equal(device.ssh.active,false);assert.equal(device.cloudcli.state,'connected');
+  s.setLogin(id,true);device=s.view({['cloudcli:'+id]:{state:'connected',message:'ok'}}).targets[0];
+  assert.equal(device.ssh.active,true);assert.equal(device.cloudcli.state,'connected');assert.equal(s.controlMap().get('cloudcli:'+id).revision,revision);assert.equal(s.linkTargets().length,1);
   await assert.rejects(s.save({...web(''),id,ssh:ssh()},async()=>true),/先停止/);
-  s.setEnabled(id,false);await s.save({...web(''),id,label:'Kept',ssh:ssh()},async()=>true);
-  assert.equal(s.targets.length,0);assert.equal(s.view().targets[0].id,id);assert.equal(s.view().targets[0].label,'Kept');assert.equal(s.view().targets[0].ssh.active,true);
+  s.setEnabled(id,false,'cloudcli');await s.save({...web(''),id,label:'Kept',ssh:ssh()},async()=>true);
+  assert.equal(s.cloudcli.logins.length,0);assert.equal(s.view().targets[0].id,id);assert.equal(s.view().targets[0].label,'Kept');assert.equal(s.view().targets[0].ssh.active,true);
   await s.save({...web('https://again.invalid'),id,ssh:ssh(),preferSsh:true},async()=>true);
-  assert.equal(s.targets[0].id,id);assert.equal(s.view().targets[0].url,'https://again.invalid');assert.equal(s.view().targets.length,1);
+  assert.equal(s.cloudcli.logins[0].id,id);assert.equal(s.view().targets[0].cloudcli.url,'https://again.invalid');assert.equal(s.view().targets.length,1);
 });
 test('order covers SSH-only devices and deleting removes the saved secret',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets),a=await s.save(web(),async()=>true),b=await s.save(sshInput({},{secret:'x'}),async()=>true),c=await s.save(web('https://c.invalid'),async()=>true);
   assert.deepEqual(s.view().targets.map(t=>t.id),[a,c,b]);
-  s.reorder([b,c,a]);assert.deepEqual(s.view().targets.map(t=>t.id),[b,c,a]);assert.deepEqual(s.targets.map(t=>t.id),[c,a]);
+  s.reorder([b,c,a]);assert.deepEqual(s.view().targets.map(t=>t.id),[b,c,a]);assert.deepEqual(s.cloudcli.logins.map(t=>t.id),[a,c]);
   assert.deepEqual(new ManagerState(f.directory,f.secrets).view().targets.map(t=>t.id),[b,c,a]);
   assert.throws(()=>s.reorder([a,c]));
   await s.remove(b);assert.equal(f.values.size,0);assert.deepEqual(s.view().targets.map(t=>t.id),[c,a]);await assert.rejects(s.remove(b));
@@ -226,10 +226,10 @@ test('the manager opens the terminal, lists terminals and marks SSH cards for th
 test('missing SSH mode persists through restart and edits without touching a web connection',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets),id=await s.save(web(),async()=>true);
   s.setEnabled(id,true);const controls=fs.readFileSync(path.join(f.directory,'target-controls.json'),'utf8');
-  const config=fs.readFileSync(path.join(f.directory,'targets.json'),'utf8');s.setLogin(id,true);
+  const config=fs.readFileSync(path.join(f.directory,'cloudcli-logins.json'),'utf8');s.setLogin(id,true);
   assert.equal(s.view().targets[0].loginMode,'ssh');assert.equal(s.view().targets[0].ssh,null);
   assert.equal(fs.readFileSync(path.join(f.directory,'target-controls.json'),'utf8'),controls);
-  assert.equal(fs.readFileSync(path.join(f.directory,'targets.json'),'utf8'),config);
+  assert.equal(fs.readFileSync(path.join(f.directory,'cloudcli-logins.json'),'utf8'),config);
   const again=new ManagerState(f.directory,f.secrets);assert.equal(again.view().targets[0].loginMode,'ssh');
   await again.save({...web(),id,label:'Renamed',ssh:null},()=>assert.fail('edit must not log in'));
   assert.equal(again.view().targets[0].loginMode,'ssh');assert.equal(again.view().targets[0].ssh,null);
@@ -241,11 +241,11 @@ test('missing SSH mode persists through restart and edits without touching a web
 
 test('SSH-only mode can select missing web and survives restart and credential edits',async t=>{
   const f=fixture(t),s=new ManagerState(f.directory,f.secrets),id=await s.save(sshInput({},{secret:'fixture-secret'}),async()=>true);
-  s.setLogin(id,false);assert.equal(s.view().targets[0].loginMode,'web');assert.equal(s.view().targets[0].ssh.active,false);
-  assert.throws(()=>s.setEnabled(id,true),/还没有填写网页桌面地址/);
-  const again=new ManagerState(f.directory,f.secrets);assert.equal(again.view().targets[0].loginMode,'web');
+  s.setLogin(id,false);assert.equal(s.view().targets[0].loginMode,'cloudcli');assert.equal(s.view().targets[0].ssh.active,false);
+  assert.throws(()=>s.setEnabled(id,true),/还没有填写 ClaudeWeb 地址/);
+  const again=new ManagerState(f.directory,f.secrets);assert.equal(again.view().targets[0].loginMode,'cloudcli');
   const secret=again.sshFor(id).credentialId;await again.save(sshInput({id,label:'Renamed'}),async()=>true);
-  assert.equal(again.view().targets[0].loginMode,'web');assert.equal(again.sshFor(id).credentialId,secret);
+  assert.equal(again.view().targets[0].loginMode,'cloudcli');assert.equal(again.sshFor(id).credentialId,secret);
   again.setLogin(id,true);assert.equal(again.view().targets[0].ssh.active,true);
 });
 
@@ -280,6 +280,6 @@ test('the manager reports and stops one SSH channel without touching a web conne
   channels.set(id,'ready');
   let list=await state();assert.equal(list.find(x=>x.id===id).sshState,'ready');assert.equal(list.find(x=>x.id===plain).sshState,undefined);
   assert.equal((await call('targets/ssh-stop',{id})).status,200);assert.deepEqual(stops,[id]);
-  list=await state();assert.equal(list.find(x=>x.id===id).sshState,'');assert.equal(list.find(x=>x.id===id).enabled,true,'the web connection keeps running');
+  list=await state();assert.equal(list.find(x=>x.id===id).sshState,'');assert.equal(list.find(x=>x.id===id).cloudcli.enabled,true,'the web connection keeps running');
   assert.equal((await call('targets/ssh-stop',{id:plain})).status,400);assert.deepEqual(stops,[id]);
 });

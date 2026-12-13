@@ -90,7 +90,7 @@ export class SshPipe extends EventEmitter {
   terminate(){this.close();}
 }
 
-export async function startSshMcp({key,legacyMachine,login,ssh,env,forward,catalog,changes,device=null,signal,status=()=>{},transport,policy,retryDelay, heartbeatMs=5000, silenceMs=45000}) {
+export async function startSshMcp({key,legacyMachine,login,ssh,env,forward,catalog,changes,device=null,signal,status=()=>{},transport,policy,retryDelay, heartbeatMs=5000, silenceMs=45000, welcomeTimeoutMs=30000}) {
   const recovery=new RequestRecovery({limit:16384});
   let active=null,attempt=0,closed=false;
   const close=()=>{
@@ -105,17 +105,21 @@ export async function startSshMcp({key,legacyMachine,login,ssh,env,forward,catal
       const pipe=transport ? transport() : new SshPipe({ssh,login,env,payload:bootstrapPayload(key,catalog,process.platform,policy)});
       const link=active=new TerminalLink(null,{transport:pipe,startupTimeout:180000,relayErrorCode:'SSH_SETUP'});
       const failure=await new Promise(resolve=>{
-        let error,pending=0,lastPong=Date.now(),heartbeat,unsubscribe;
+        let error,pending=0,lastPong=Date.now(),heartbeat,welcomeTimer,unsubscribe;
         // Questions local tools ask during a call, waiting for the cloud user's answer.
         const questions=new Map();
-        const finish=()=>{clearInterval(heartbeat);unsubscribe?.();for(const waiting of questions.values())waiting.reject(Error('Connection closed'));questions.clear();resolve(error);};
+        const finish=()=>{clearTimeout(welcomeTimer);clearInterval(heartbeat);unsubscribe?.();for(const waiting of questions.values())waiting.reject(Error('Connection closed'));questions.clear();resolve(error);};
         link.on('error',e=>{error=e;});
         link.once('close',code=>{if(code===4002)error=Object.assign(Error('SSH connection replaced'),{code:'SSH_REPLACED'});finish();});
-        link.once('open',()=>link.send(JSON.stringify({t:'hello',machine:key,...(legacyMachine?{legacyMachine}:{}),name:os.hostname(),version:'ssh-1',recovery:{protocol:1,epoch:recovery.epoch}})));
+        link.once('open',()=>{
+          welcomeTimer=setTimeout(()=>link.fail(Object.assign(Error('云端 MCP 握手超时，正在重新连接'),{code:'SSH_HANDSHAKE_TIMEOUT'})),welcomeTimeoutMs);
+          link.send(JSON.stringify({t:'hello',machine:key,...(legacyMachine?{legacyMachine}:{}),name:os.hostname(),version:'ssh-1',recovery:{protocol:1,epoch:recovery.epoch}}));
+        });
         link.on('pong',()=>{lastPong=Date.now();});
         link.on('message',async data=>{
           let message;try{message=JSON.parse(data);}catch{return;}
           if(message.t==='welcome') {
+            clearTimeout(welcomeTimer);
             attempt=0;lastPong=Date.now();status('ready','本机 MCP 已就绪；进入终端后输入 claude 即可使用');
             // The relay passes catalog changes on to the cloud connector, which refreshes its list.
             if(changes){let last=null;const announce=()=>{try{const revision=changes.revision(device||'');if(revision!==last&&link.readyState===1){last=revision;link.send(JSON.stringify({t:'catalog',revision}));}}catch{}};announce();unsubscribe=changes.on('changed',announce);}
