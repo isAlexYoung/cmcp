@@ -18,7 +18,7 @@ function New-State{
     $state=Join-Path ([IO.Path]::GetTempPath()) ('cmcp-uninstall-'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($state);$env:CMCP_STATE_DIR=$state
     # The address cannot resolve, so the remote cleanup fails and must not stop the local one.
-    [IO.File]::WriteAllText((Join-Path $state 'cloudpc-targets.json'),'[{"name":"A","url":"https://a.invalid"}]',[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $state 'cloudcli-logins.json'),'{"schema":1,"logins":[{"name":"A","url":"https://a.invalid","autoLogin":false,"secret":""}]}',[Text.UTF8Encoding]::new($false))
     return $state
 }
 $state=New-State

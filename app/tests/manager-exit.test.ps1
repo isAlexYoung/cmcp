@@ -41,10 +41,10 @@ publish();setInterval(()=>{if(fs.existsSync(path.join(state,'stopped.flag')))pro
 Put (Join-Path $kit 'server.mjs') $server
 $backend=$null;$worker=$null
 try{
-    Put (Join-Path $state 'cloudpc-targets.json') '[{"name":"A","url":"https://a.invalid","password":"fixture-only"},{"name":"B","url":"https://b.invalid"}]'
-    Put (Join-Path $state 'target-controls.json') '{"schema":1,"targets":[{"name":"A","enabled":true,"revision":"A1"},{"name":"B","enabled":true,"revision":"B1"}]}'
+    Put (Join-Path $state 'cloudcli-logins.json') '{"schema":1,"logins":[{"name":"A","url":"https://a.invalid","secret":"fixture-only"},{"name":"B","url":"https://b.invalid"}]}'
+    Put (Join-Path $state 'target-controls.json') '{"schema":1,"targets":[{"name":"cloudcli:A","enabled":true,"revision":"A1"},{"name":"cloudcli:B","enabled":true,"revision":"B1"}]}'
     Put (Join-Path $state 'application-preferences.json') '{"schema":1,"autoStart":true,"closeAction":"tray"}'
-    $targets=[IO.File]::ReadAllText((Join-Path $state 'cloudpc-targets.json'));$settings=[IO.File]::ReadAllText((Join-Path $state 'application-preferences.json'))
+    $targets=[IO.File]::ReadAllText((Join-Path $state 'cloudcli-logins.json'));$settings=[IO.File]::ReadAllText((Join-Path $state 'application-preferences.json'))
     $backend=Start-Process $node -ArgumentList ('"'+(Join-Path $kit 'server.mjs')+'"') -WindowStyle Hidden -PassThru
     $deadline=[DateTime]::UtcNow.AddSeconds(8)
     while(!(Test-Path -LiteralPath (Join-Path $state 'link-status.json'))){if([DateTime]::UtcNow -gt $deadline){throw 'Fixture backend failed to start'};Start-Sleep -Milliseconds 50}
@@ -57,7 +57,7 @@ try{
     Check (@($controls.targets | Where-Object {$_.enabled}).Count -eq 0) 'all targets including connecting targets are disabled'
     Check (@($controls.targets | Where-Object {[long]$_.requestTime -gt 0}).Count -eq 2) 'stop-all supersedes earlier pending start requests'
     Check ((Test-Path -LiteralPath (Join-Path $state 'stopped.flag')) -and !(Test-Path -LiteralPath (Join-Path $state 'link-status.json'))) 'stop flag prevents watchdog restart and stale connected status is removed'
-    Check ([IO.File]::ReadAllText((Join-Path $state 'cloudpc-targets.json')) -ceq $targets) 'saved target addresses and encrypted credentials remain untouched'
+    Check ([IO.File]::ReadAllText((Join-Path $state 'cloudcli-logins.json')) -ceq $targets) 'saved target addresses and encrypted credentials remain untouched'
     Check ([IO.File]::ReadAllText((Join-Path $state 'application-preferences.json')) -ceq $settings) 'autostart and close preferences are preserved'
     Check ((Get-Item (Join-Path $EvidenceDirectory 'exit.out')).Length -eq 0 -and (Get-Item (Join-Path $EvidenceDirectory 'exit.err')).Length -eq 0) 'successful exit has no console or dialog output'
     function Exit-Worker {
