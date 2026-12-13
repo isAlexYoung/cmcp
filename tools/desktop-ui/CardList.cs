@@ -28,7 +28,7 @@ namespace CMCP {
         internal Action WheelStarted;
         internal event Action<string,string> Sorted;
         internal bool Sorting { get { return dragging!=null; } }
-        internal bool IsDragging(TargetCard card){return dragging==card;}
+        internal bool IsPointerDragging(TargetCard card){return trackPointer&&dragging==card;}
         internal bool Resizing;
         internal bool Moving { get { return motion.Enabled; } }
         internal CardList():base(true){motion.Tick+=delegate{Advance();};}
@@ -194,6 +194,7 @@ namespace CMCP {
             if(edgeFrames!=null){edgeFrames.Stop();edgeFrames=null;}
             edgeClock.Stop();edgeRemainder=0;
         }
+        internal void CancelPointerSort(){if(trackPointer)EndSort(false);}
         internal void EndSort(bool commit){
             if(!Sorting)return;
             StopEdgeScroll();StopGlide();

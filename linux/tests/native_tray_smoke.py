@@ -71,16 +71,16 @@ def main():
     request_name()
     with tempfile.TemporaryDirectory(prefix="cmcp-tray-test-") as state:
         os.environ["CMCP_STATE_DIR"] = state
-        config = {"roots": [state], "targets": [{"id": DEVICE, "label": "Tray device",
-                  "url": "https://fixture.invalid", "authMode": "shared-browser"}]}
-        file = Path(state) / "targets.json"
+        config = {"schema": 1, "logins": [{"id": DEVICE, "label": "Tray device",
+                  "url": "https://fixture.invalid", "autoLogin": False}]}
+        file = Path(state) / "cloudcli-logins.json"
         file.write_text(json.dumps(config))
         file.chmod(0o600)
         app = desktop.Desktop()
         original_api = app.api
         errors, calls, opened = [], [], []
         target = {"id": DEVICE, "label": "Tray device", "state": "stopped",
-                  "loginMode": "web", "enabled": False, "connectable": True}
+                  "loginMode": "cloudcli", "enabled": False, "connectable": True}
 
         def api(route, payload=None, timeout=5):
             if route == "tray":
@@ -134,7 +134,7 @@ def main():
                 visible = [label(row) for row in layout()[2] if row[1].get("visible", True) and label(row)]
                 assert visible == ["Open main window", "Tray device · Stopped", "Exit application"], visible
                 assert [label(row) for row in device[2] if label(row)] == [
-                    "Connect device", "Disconnect device", "Rename", "Switch to ClaudeWeb sign-in"]
+                    "Connect device", "Disconnect device", "Rename", "Switch to SSH sign-in"]
                 assert device[1]["icon-data"]
 
                 on_gtk(app.on_window_close)
@@ -146,7 +146,9 @@ def main():
                 wait_for(lambda: item("Tray device · Connected"))
                 click("Disconnect device")
                 wait_for(lambda: calls[-1][0] == "targets/stop")
-                for label_text, mode in (("Switch to ClaudeWeb sign-in", "cloudcli"), ("Switch to SSH sign-in", "ssh")):
+                for label_text, mode in (("Switch to SSH sign-in", "ssh"),
+                                         ("Switch to ClaudeWeb sign-in", "cloudcli"),
+                                         ("Switch to SSH sign-in", "ssh")):
                     click(label_text)
                     wait_for(lambda: calls[-1][1].get("mode") == mode)
                 click("Connect device")

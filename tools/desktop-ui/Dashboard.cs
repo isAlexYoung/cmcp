@@ -103,7 +103,7 @@ namespace CMCP {
             // Blender is off by default; once the window is on screen, offer it if Blender is installed.
             if(!isolated){bool offered=false;VisibleChanged+=delegate{if(Visible&&!offered){offered=true;BlenderOffer.Check(this,new CliToolBackend(kit,stateDirectory));}};}
             list.SizeChanged+=delegate{Arrange();};timer.Interval=2000;timer.Tick+=delegate{if(!list.Gliding&&!list.Sorting)RefreshState();};timer.Start();
-            Deactivate+=delegate{list.EndSort(false);foreach(var card in Cards.Values)card.ClearPointer();};
+            Deactivate+=delegate{list.CancelPointerSort();foreach(var card in Cards.Values)card.ClearPointer();};
             ResizeBegin+=delegate{list.Resizing=true;};ResizeEnd+=delegate{list.Resizing=false;Arrange();list.Refresh();};
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!exiting&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;if(Options.closeToTray&&!ExitPending)HideToTray();else ExitApplication();}};
             FormClosed+=delegate{timer.Stop();timer.Dispose();updateCheck.Stop();updateCheck.Dispose();updates.Dispose();foreach(var p in children)p.Process.Dispose();};RefreshState();ApplyTheme();EnsureTray();

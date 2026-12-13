@@ -253,7 +253,7 @@ namespace CMCP {
             base.OnMouseMove(e);SetHover(true);
             var list=Parent as CardList;
             if(list==null)return;
-            if(list.IsDragging(this)){
+            if(list.IsPointerDragging(this)){
                 if((e.Button&MouseButtons.Left)==0)list.EndSort(true);
                 return;
             }
@@ -272,7 +272,7 @@ namespace CMCP {
             base.OnMouseUp(e);
             if(e.Button!=MouseButtons.Left)return;
             var list=Parent as CardList;
-            if(list!=null&&list.IsDragging(this)){
+            if(list!=null&&list.IsPointerDragging(this)){
                 list.MoveSort(list.PointToClient(PointToScreen(e.Location)).Y);
                 list.EndSort(true);
             }
@@ -282,7 +282,7 @@ namespace CMCP {
                 SetExpanded(!Expanded,true);
             }
         }
-        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);var list=Parent as CardList;if(!Capture){dragArmed=false;if(list!=null&&list.IsDragging(this))list.EndSort(false);}}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);var list=Parent as CardList;if(!Capture){dragArmed=false;if(list!=null&&list.IsPointerDragging(this))list.EndSort(false);}}
         internal void TestCardClick(int x,int y){OnMouseUp(new MouseEventArgs(MouseButtons.Left,1,x,y,0));}
         protected override bool ProcessCmdKey(ref Message m,Keys keys) {
             var list=Parent as CardList;

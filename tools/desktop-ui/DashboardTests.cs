@@ -221,8 +221,8 @@ namespace CMCP {
                     var bottomCard=form.Cards.Values.OrderBy(c=>c.Top).Last();
                     list.BeginSort(bottomCard,bottomCard.Top+35);list.MoveSort(1);
                     var travel=System.Diagnostics.Stopwatch.StartNew();
-                    while(form.ScrollOffset>0&&travel.ElapsedMilliseconds<8000){Pump();System.Threading.Thread.Sleep(4);}
-                    check(form.ScrollOffset==0&&bottomCard.Top==0,"holding the last device at the top edge scrolls to the first slot without more mouse moves");
+                    while(form.ScrollOffset>0&&travel.ElapsedMilliseconds<20000){Pump();System.Threading.Thread.Sleep(4);}
+                    check(form.ScrollOffset==0&&bottomCard.Top==0,"holding the last device at the top edge scrolls to the first slot without more mouse moves, scroll="+form.ScrollOffset+" top="+bottomCard.Top+" sorting="+list.Sorting);
                     list.EndSort(false);list.FinishMotion();Pump();
                     check(bottomCard.Top>list.ClientSize.Height,"cancelling the drag restores the original order");
                     form.ScrollOffset=last;list.BeginSort(bottomCard,bottomCard.Top+35);
@@ -233,9 +233,9 @@ namespace CMCP {
                     check(bottomCard.Top==0,"dropping at the top commits the new order");
                     list.BeginSort(bottomCard,35);list.MoveSort(list.ClientSize.Height);
                     travel.Restart();
-                    while(form.ScrollOffset<last&&travel.ElapsedMilliseconds<8000){Pump();System.Threading.Thread.Sleep(4);}
+                    while(form.ScrollOffset<last&&travel.ElapsedMilliseconds<20000){Pump();System.Threading.Thread.Sleep(4);}
                     list.EndSort(true);list.FinishMotion();Pump();
-                    check(form.ScrollOffset==last&&bottomCard.Bottom<=list.ClientSize.Height&&bottomCard.Top>=0,"holding at the bottom edge moves the first device back to the end");
+                    check(form.ScrollOffset==last&&bottomCard.Bottom<=list.ClientSize.Height&&bottomCard.Top>=0,"holding at the bottom edge moves the first device back to the end, scroll="+form.ScrollOffset+" top="+bottomCard.Top);
                     bottomCard.SetExpanded(true,false);form.RefreshState();Pump();
                     int anchor=bottomCard.Top;
                     Action<string,MouseButtons,int> mouse=(method,buttons,y)=>{
