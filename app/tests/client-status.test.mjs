@@ -29,6 +29,12 @@ test('a state change keeps the last known clients, so a disconnect still names t
     value.set('A', 'recovering', 'lost');
     assert.equal(read().A.state, 'recovering');
     assert.deepEqual(read().A.clients, { desktop: false, cli: true });
+    value.set('B', 'stopped');
+    value.set('C', 'connected');
+    value.prune(new Set(['A', 'B']));
+    assert.equal(read().C, undefined);
+    assert.equal(read().B.state, 'stopped');
+    assert.deepEqual(read().A.clients, { desktop: false, cli: true });
   } finally { cleanup(); }
 });
 

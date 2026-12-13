@@ -116,6 +116,15 @@ export class StatusBoard {
     this.data[name] = { state, message, at: new Date().toISOString(), revision, clients: prev?.clients };
     this.write();
   }
+  prune(names) {
+    let changed = false;
+    for (const name of Object.keys(this.data)) {
+      if (names.has(name)) continue;
+      delete this.data[name];
+      changed = true;
+    }
+    if (changed) this.write();
+  }
   // Last reported Claude clients. Kept across a disconnect, so the manager can say which one is affected.
   clients(name, value) {
     const entry = this.data[name];

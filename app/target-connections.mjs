@@ -25,10 +25,10 @@ export function createTargetConnections({readTargets, readControls, readNetworkR
   const slots = new Map();
   let closed = false;
   const signature = (t, revision, network) => JSON.stringify([t.url, t.stamp, t.authMode, t.autoLogin===true, revision, t.tunnel && !t.policy?.dual ? '' : network]);
-  const snapshot = () => {
+  const snapshot = (targets = readTargets().slice(0, 400)) => {
     const controls = readControls(), desired = new Map(), network = readNetworkRevision();
     const groups = new Map();
-    for (const t of readTargets().slice(0, 400)) {
+    for (const t of targets) {
       if (!t?.name || !t?.url || desired.has(t.name)) continue;
       const revision = targetRevision(t, controls);
       if (revision !== null) {
@@ -59,7 +59,10 @@ export function createTargetConnections({readTargets, readControls, readNetworkR
   }
   function tick() {
     if (closed) return;
-    const desired = snapshot();
+    const targets = readTargets().slice(0, 400);
+    const desired = snapshot(targets);
+    // Disabled devices still need a status row. Only forget removed profiles.
+    status.prune?.(new Set(targets.map(t => t?.name)));
     for (const [name, slot] of slots) if (slot.signature !== desired.get(name)?.signature) retire(slot);
     for (const [name, d] of desired) {
       const old = slots.get(name);

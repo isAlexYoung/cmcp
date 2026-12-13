@@ -48,7 +48,7 @@ export async function createManager({directory=STATE,secrets=keychain,proxy=prox
   const toolHost=dispatcher.registry?await startToolHost({stateDir:directory,registry:dispatcher.registry}).catch(()=>null):null;
   const machineFile=path.join(directory,'machine-id');safeFile(machineFile);
   let machine;try{machine=fs.readFileSync(machineFile,'utf8').trim();if(!/^[a-f0-9-]{36}$/.test(machine))throw Error();}catch{machine=randomUUID();atomicWrite(machineFile,machine);}
-  const status={set(name,state,message){if(state==='password')message='保存的密码不正确或不可用。请停止此连接后编辑密码。';states[name]={state,message,at:new Date().toISOString(),clients:states[name]?.clients};},clients(name,value){if(states[name])states[name].clients=value;}};
+  const status={prune(names){for(const name of Object.keys(states))if(!names.has(name))delete states[name];},set(name,state,message){if(state==='password')message='保存的密码不正确或不可用。请停止此连接后编辑密码。';states[name]={state,message,at:new Date().toISOString(),clients:states[name]?.clients};},clients(name,value){if(states[name])states[name].clients=value;}};
   const log=text=>{
     try{
       const file=path.join(directory,'service.log');safeFile(file);
